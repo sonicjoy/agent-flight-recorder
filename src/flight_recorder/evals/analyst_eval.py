@@ -34,7 +34,7 @@ def match_hand(
     `modes_by_run` is run id -> mode key -> stored spelling; `table` is mode key ->
     (spelling, field). Matching is by key, so a respelling still matches. Two modes on one
     field join, sorted, with `+`. Returns `(hand, unmatched, unlabelled)`: item id -> hand
-    class; the modes no item took, as `{run, mode}` sorted by run then mode (the table's
+    class, by item id; the modes no item took, as `{run, mode}` sorted by run then mode (the table's
     spelling, else the stored one); and the item ids with no mode, sorted."""
     ids = set(items)
     fields_of: dict[str, set[str]] = {}
@@ -50,7 +50,7 @@ def match_hand(
                 taken.setdefault(f"{run}#{field}", []).append(spelling)
             else:
                 unmatched.append({"run": run, "mode": spelling})
-    hand = {item: "+".join(sorted(spellings)) for item, spellings in taken.items()}
+    hand = {item: "+".join(sorted(taken[item])) for item in sorted(taken)}
     unmatched.sort(key=lambda u: (u["run"], u["mode"]))
     return hand, unmatched, sorted(ids - hand.keys())
 

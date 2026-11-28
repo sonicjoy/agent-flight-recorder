@@ -416,9 +416,9 @@ hand:
     a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab#labels: wrong-label
     a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab#milestone: wrong-milestone
     a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab#regression_of: missed-regression
+    a7eec573-70a0-4d6f-b9e2-49130ccf4bac#duplicate_of: wrong-duplication
     a7eec573-70a0-4d6f-b9e2-49130ccf4bac#labels: missed-label
     a7eec573-70a0-4d6f-b9e2-49130ccf4bac#milestone: wrong-milestone
-    a7eec573-70a0-4d6f-b9e2-49130ccf4bac#duplicate_of: wrong-duplication
     aa3d959f-fcc8-4553-b044-c87915fc7c80#duplicate_of: wrong-duplication
     adcd5733-858c-414c-b429-bdf811ec36f2#labels: extra-label
     adcd5733-858c-414c-b429-bdf811ec36f2#milestone: wrong-milestone

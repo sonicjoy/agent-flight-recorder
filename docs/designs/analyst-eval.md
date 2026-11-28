@@ -50,7 +50,7 @@ Three things make a plain score misleading:
 
 *   **Given**: the committed `analyst` suite and its baseline.
 *   **When**: CI runs `afr eval run --suite analyst` (no model, no API key).
-*   **Then**: a change to `core.py` that changes which items share a group, which representatives a group gets, the cut to `max_groups` or the dropped counts fails the run. `checks.same` compares lists of plain values as multisets and lists of dicts in order, so a change only to the order of members or representatives passes, while a change to group order (size descending, then signature) fails. A change to the signature function (`items.py`) is caught by `tests/test_analyst_items.py`, not by the suite: the signatures are frozen into the case when it is built.
+*   **Then**: a change to `core.py` that changes which items share a group, which representatives a group gets, the cut to `max_groups` or the dropped counts fails the run. `checks.same` compares lists of plain values as multisets and lists of dicts in order, so a change only to the order of members or representatives passes, while a change to group order (size descending, then signature) fails. The committed groups all differ in size, so the signature tie-break is tested by `tests/test_analyst_core.py`, not by the suite. A change to the signature function (`items.py`) is caught by `tests/test_analyst_items.py`, not by the suite: the signatures are frozen into the case when it is built.
 
 ### CUJ 2: Agreement with the hand labels
 
@@ -87,7 +87,7 @@ Each case is built by `build` (step 4):
 
 *   **`input`**: a core input as [analyst.md §3](analyst.md#3-the-core-corepy) defines it: `version` is `core.VERSION`, `params.model` is null. `build` opens the store with `open_store(readonly=True)` and calls `select_failed(session, "issue-triager", {"triager.grade": ("wrong",)}, now)`. It keeps the runs that have at least one hand mode (§2), then calls `items_for` on them. Selection already leaves out runs whose recorded truth was wrong (the error analysis's truth-quality modes). It also includes the agent's error runs; one with a hand mode gives an `#error` item, which is always unlabelled.
 *   **`checks`**: `build` calls `core.analyse(input)` in-process and writes its `groups`, `dropped_groups` and `dropped_items` as `equals` values, after the redaction and `strip_fingerprints` that `run._line` applies to outputs, so expected and actual are formed alike. With no model every field of a group is computed by code (name = signature, cause null, representatives the newest shown members), so the values are stable. The cases are not marked `unreviewed`.
-*   **Fingerprints**: only an item's `text` can hold a redaction placeholder (`safe_signature` already turns one into `~redacted`). The case is written as `cases.kept(case)`, which strips every placeholder's key-dependent fingerprint and marks `placeholders: true`, the convention for committed cases.
+*   **Fingerprints**: `build` redacts the field part of every item's id, and every unmatched mode, before matching and before the core runs: an id holds a recorded field name and a mode is stored as typed, so neither has been through the redactor (added in review). Signatures and texts are left as `items_for` made them: whole-text redaction of a signature would read `token:extra` as a secret. The case is written as `cases.kept(case)`, which strips every placeholder's key-dependent fingerprint and marks `placeholders: true`, the convention for committed cases.
 *   **`hand`**, a key the harness ignores: for each matched item its hand mode, and the hand modes with no item:
 
 ```yaml
@@ -120,7 +120,7 @@ The item `<run>#<field>` gets the modes of its run that name its field. Two mode
 
 Reads `labelled.yaml` only (under `--root`, default `evals/cases`): each item's signature from `input.items`, its hand class from `hand.items`.
 
-*   **The table**: one row per signature, sorted; one column per hand class, sorted, then *unlabelled*; each cell the number of items, blank for 0. A signature whose row spreads over several hand classes is a signature that may hide several causes, the risk analyst.md asks #23 to measure.
+*   **The table**: one row per signature, sorted; one column per hand class, sorted, then *unlabelled*; each cell the number of items, `-` for 0. A signature whose row spreads over several hand classes is a signature that may hide several causes, the risk analyst.md asks #23 to measure.
 *   **ARI** over the matched items, signature against hand class, with N, printed to two decimals. It is the standard pair-counting formula (index minus expected index, over max index minus expected index). It is descriptive: N is about 40 items, and both partitions start from the same field. Fewer than 2 matched items, or a zero denominator (both partitions one group, or both all singletons), print `n/a`.
 *   The counts from §2.
 
@@ -141,7 +141,7 @@ The owner's grades are quoted in the results doc with the log's date, since the 
 
 ### Exit codes (`scripts/analyst_eval.py`)
 
-The script is a `typer.Typer()` app with the commands `build`, `agreement` and `accepted`, `build` and `agreement` take `--root` (default `DEFAULT_ROOT`, `evals/cases`); `accepted` reads `write.LOG_DIR` and the logged absolute paths, so it takes none. `open_store`'s `typer.Exit(code=2)` becomes the exit status. `0`: the report was printed. `2`: an input can't be read (the store unreachable or behind, `RedactionKeyError` from `default_redactor`, a missing or damaged case or log), `check_target` or `write_suite` raised `CaseError`, or `build` found no runs to write. Output is plain lines (`rich` tables, as `afr eval agreement` prints); tests assert on cell values and counts, not widths.
+The script is a `typer.Typer()` app with the commands `build`, `agreement` and `accepted`, `build` and `agreement` take `--root` (default `DEFAULT_ROOT`, `evals/cases`); `accepted` reads `write.LOG_DIR` and the logged absolute paths, so it takes none. `open_store`'s `typer.Exit(code=2)` becomes the exit status. `0`: the report was printed. `2`: an input can't be read (the store unreachable or behind, `RedactionKeyError` from `default_redactor`, a missing or damaged case or log), `check_target` or `write_suite` raised `CaseError`, or `build` found no runs to write. Output is plain padded text, never cut to the terminal's width, with `-` for an empty cell; tests assert on cell values and counts, not widths. `accepted` with no logs prints a hint and exits 0.
 
 ## Risks & Mitigations
 
@@ -152,7 +152,7 @@ The script is a `typer.Typer()` app with the commands `build`, `agreement` and `
 | Only the owner's store can rebuild the case | The case is committed and is the input of record; rebuilding is needed only when the labels or `items.py` change, and git shows the difference |
 | Agreement is high because both were named alike | The table and the stated prediction, not the ARI, are the headline; the results doc says the field half of agreement is built in |
 | N is small (about 40 items) | Report N and the counts; ARI is descriptive, with no interval claimed |
-| CI now runs an agent | Only this repo's own deterministic core, with no model and no key; harness.md records the exception |
+| CI now runs an agent | Only this repo's own deterministic core, with no model and no API key; harness.md records the exception |
 
 ## Alternatives Considered
 

@@ -11,7 +11,7 @@ The analyst (`afr analyse`, [#22](https://github.com/sonicjoy/agent-flight-recor
 
 ## The suite
 
-`evals/cases/analyst/` runs `flight_recorder.analyst.core:analyse` with no model, so its groups are plain code and stable. CI runs it on every PR (`afr eval run --suite analyst`, no key needed), and a change to how the core groups items, picks representatives or cuts to the largest groups fails it.
+`evals/cases/analyst/` runs `flight_recorder.analyst.core:analyse` with no model, so its groups are plain code and stable. CI runs it on every PR (`afr eval run --suite analyst`, no API key needed), and a change to how the core groups items, picks representatives or cuts to the largest groups fails it.
 
 - **`labelled`**: the items `afr analyse` builds for the 38 triager runs graded wrong that carry a hand label, 51 items in all. It is built by `scripts/analyst_eval.py build` from the store, read-only, and carries each item's hand mode under `hand`, which the harness ignores.
 - **`labelled-cut`**: the same items with at most 3 groups, so the cut and the dropped counts are tested (the items have 7 signatures).
@@ -50,7 +50,7 @@ uv run afr analyse --agent issue-triager --attr triager.grade=wrong --model open
 uv run python scripts/analyst_eval.py accepted
 ```
 
-`accepted` lists each logged group's signature, name and cause for grading, the share of groups kept, and how many written cases are still unedited, were edited or were deleted. A case counts as unedited when its file still has the hash logged when it was written, also after a checkout turns its line endings into CRLF. The owner's grades and the counts go here, with the log's date.
+`accepted` lists each logged group's signature, name and cause for grading, the share of groups kept, and how many written cases are still unedited, were edited or were deleted, printing the path of each missing one: a case is looked for where it was written, so a moved checkout or an unmerged branch also shows as deleted. A case counts as unedited when its file still has the hash logged when it was written, also after a checkout turns its line endings into CRLF. The owner's grades and the counts go here, with the log's date.
 
 ## What had to change for a second agent
 
@@ -65,4 +65,5 @@ uv run python scripts/analyst_eval.py accepted
 - **Circular in part:** both partitions start from the same field, and the hand modes were named by direction too.
 - **Small:** 48 matched items, and some hand modes have one item (`missed-regression`), so one item moves the score; read the table.
 - **One labeller and one labelling pass**, from the error analysis.
+- **One model** for the names and causes, once the owner's run exists: `openai:gpt-6-luna`.
 - **The suite is frozen:** rebuilding it needs the owner's store. Rebuild after relabelling or a change to `items.py`, and git shows what moved.

@@ -78,6 +78,16 @@ def test_outputs_are_sorted_so_a_rebuild_writes_the_same_file() -> None:
     assert unlabelled == ["r1#error", "r1#labels", "r2#error"]
 
 
+def test_hand_items_come_out_sorted_whatever_order_items_and_modes_came_in() -> None:
+    hand, _, _ = match_hand(
+        ["r9#labels", "r1#milestone", "r5#labels"],
+        {"r9": modes("extra-label"), "r5": modes("missed-label"), "r1": modes("wrong-milestone")},
+        TABLE,
+    )
+
+    assert list(hand) == ["r1#milestone", "r5#labels", "r9#labels"]
+
+
 def test_an_error_item_is_always_unlabelled() -> None:
     hand, _, unlabelled = match_hand(["r1#error"], {"r1": modes("extra-label")}, TABLE)
 

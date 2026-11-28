@@ -62,8 +62,8 @@ def _say(message: str) -> None:
 
 
 def _hand_modes(session: Any, run_ids: list[Any]) -> dict[str, dict[str, str]]:
-    """Run id -> mode key -> spelling, for the runs' own human labels (no span labels); the
-    earliest spelling of a key wins, as `afr label` spells new labels."""
+    """Run id -> mode key -> spelling, for the runs' own human labels (no span labels); on
+    each run the earliest spelling of a key wins."""
     rows = session.execute(
         select(Label.run_id, Label.mode_key, Label.failure_mode)
         .where(Label.run_id.in_(run_ids), Label.span_id.is_(None), Label.source == HUMAN)
@@ -94,6 +94,11 @@ def _case(name: str, items: list[dict[str, Any]], max_groups: int, redactor: Any
     return kept(case)
 
 
+def _redacted_id(item_id: str, redactor: Any) -> str:
+    run, _, field = item_id.partition("#")
+    return f"{run}#{redactor.redact(field).value}"
+
+
 @app.command()
 def build(root: RootOpt = DEFAULT_ROOT) -> None:
     """Write evals/cases/analyst/ from the store's labelled wrong triager runs."""
@@ -111,8 +116,14 @@ def build(root: RootOpt = DEFAULT_ROOT) -> None:
             _fail(f"no labelled failed runs for {AGENT!r}: nothing to build")
         table = {mode_key(session, spelling): (spelling, field)
                  for spelling, field in MODES.items()}  # fmt: skip
-        items, _ = items_for(session, labelled, redactor)
+        found, _ = items_for(session, labelled, redactor)
+    # an id's field part is a recorded attribute key and a mode is stored as typed: both are
+    # redacted before they are committed. Signatures and texts are left as items_for made
+    # them (safe_signature redacts a signature part by part; whole-text redaction would
+    # read `token:extra` as a secret and merge groups the checks keep apart)
+    items = [item | {"id": _redacted_id(item["id"], redactor)} for item in found]
     hand, unmatched, unlabelled = match_hand([i["id"] for i in items], modes, table)
+    unmatched = [u | {"mode": str(redactor.redact(u["mode"]).value)} for u in unmatched]
     files = {
         "suite.yaml": dump({"agent": CORE, "model": "none"}),
         "labelled.yaml": dump(_case("labelled", items, MAX_GROUPS, redactor,
@@ -141,14 +152,16 @@ def _labelled(root: Path) -> tuple[dict[str, str], dict[str, str], list[Any]]:
         signatures = {str(i["id"]): str(i["signature"]) for i in items}
         hand = cast("dict[str, Any]", case["hand"])
         classes = {str(k): str(v) for k, v in cast("dict[str, Any]", hand["items"]).items()}
-        unmatched = cast("list[Any]", hand["unmatched"])
+        unmatched = hand["unmatched"]
+        if not isinstance(unmatched, list):
+            raise TypeError("hand.unmatched is not a list")
     except (OSError, UnicodeDecodeError, CaseError) as error:
         _fail(f"{path.as_posix()}: {error}")
     except (KeyError, TypeError, AttributeError) as error:
         _fail(f"{path.as_posix()}: not a labelled analyst case ({error!r})")
     if strays := sorted(set(classes) - set(signatures)):
         _fail(f"{path.as_posix()}: hand modes for items the case doesn't hold: {strays[:3]}")
-    return signatures, classes, unmatched
+    return signatures, classes, cast("list[Any]", unmatched)
 
 
 @app.command()
@@ -187,6 +200,13 @@ def _log(path: Path) -> dict[str, Any]:
         or record.get("version") != LOG_VERSION
         or not isinstance(record.get("groups"), list)
         or not isinstance(record.get("written"), list)
+        or not all(isinstance(g, dict) for g in record["groups"])
+        or not all(
+            isinstance(w, dict)
+            and isinstance(w.get("path"), str)
+            and isinstance(w.get("sha256"), str)
+            for w in record["written"]
+        )
     ):
         _fail(f"{path.as_posix()}: not a version {LOG_VERSION} afr analyse log")
     return cast("dict[str, Any]", record)
@@ -198,7 +218,10 @@ def _state(entry: dict[str, Any]) -> str:
     path = Path(str(entry["path"]))
     if not path.exists():
         return "deleted"
-    data = path.read_bytes()
+    try:
+        data = path.read_bytes()
+    except OSError as error:  # a folder, or unreadable
+        _fail(f"{path.as_posix()}: {error}")
     hashes = {hashlib.sha256(data).hexdigest(),
               hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()}  # fmt: skip
     return "unedited" if entry.get("sha256") in hashes else "edited"
@@ -233,10 +256,13 @@ def accepted() -> None:
         _say(f"  groups kept {sum(bool(g.get('kept')) for g in groups)} of {len(groups)}")
         counts = {"unedited": 0, "edited": 0, "deleted": 0}
         for entry in cast("list[dict[str, Any]]", record["written"]):
-            counts[_state(entry)] += 1
+            state = _state(entry)
+            counts[state] += 1
+            if state == "deleted":  # or moved: a path is where the case was written
+                _say(f"  deleted: {entry['path']}")
         for state, n in counts.items():
             total[state] += n
-        _say("  " + _counts(path.name, counts))
+        _say("  " + _counts("cases", counts))
     _say(_counts("total", total))
 
 

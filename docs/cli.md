@@ -195,7 +195,7 @@ Runs an agent against a suite of cases and grades it against a baseline (#15). H
 
 ```bash
 uv run afr eval run --suite smoke             # call the agent once per case, save outputs.jsonl, grade
-uv run afr eval grade --suite smoke           # grade the saved outputs, calling nothing (what CI runs)
+uv run afr eval grade --suite smoke           # grade the saved outputs, calling nothing (what CI runs for smoke)
 uv run afr eval run --suite smoke --accept    # keep these results as the new baseline.json
 ```
 

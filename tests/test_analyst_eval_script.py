@@ -24,7 +24,7 @@ from flight_recorder.evals.cases import PLACEHOLDER
 from flight_recorder.redact import Redactor
 from flight_recorder.store.db import upgrade
 from flight_recorder.store.labels import add_label
-from flight_recorder.store.models import Span
+from flight_recorder.store.models import Label, Span
 from flight_recorder.store.write import RunIn, SpanIn, record_run
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "analyst_eval.py"
@@ -99,6 +99,8 @@ def store(make_database: Callable[[], str]) -> Generator[tuple[str, dict[str, uu
         label(session, ids["secret"], "extra-label", "wrong-milestone")  # no milestone item
         label(session, ids["errored"], "tool-timeout")  # not in the table
         label(session, ids["truth"], "extra-label", "bad-real-truth")  # vetoed by selection
+        session.add(Label(run_id=ids["unlabelled"], failure_mode="extra-label",
+                          source="judge"))  # not a human's: never read  # fmt: skip
         span = session.scalar(select(Span.id).where(Span.run_id == ids["extra"]))
         add_label(session, ids["extra"], "wrong-label", None, author="owner", redactor=REDACTOR,
                   span_id=span)  # a span's label is not the run's: never read  # fmt: skip
@@ -262,6 +264,80 @@ def test_build_with_a_bad_redaction_key_exits_2(
     assert "redaction key" in result.output
 
 
+@pytest.mark.db
+def test_build_redacts_every_item_id_and_unmatched_mode_before_writing(
+    store: tuple[str, dict[str, uuid.UUID]], cli: Callable[..., Any], clean_env: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:  # fmt: skip
+    """A field name is a recorded attribute key and a mode is stored as typed: neither has
+    been through the redactor, and both reach a committed file."""
+    url, ids = store
+    clean_env.setenv("AFR_DATABASE_URL", url)
+    secret = "sk-ant-" + "a1" * 15  # survives check_mode's lowercasing and joining
+    engine = create_engine(url)
+    with Session(engine) as session, session.begin():
+        label(session, ids["extra"], secret)
+    engine.dispose()
+    real = script.items_for
+
+    def with_secret_field(*args: Any) -> Any:
+        found, empty = real(*args)
+        extra = dict(found[0]) | {"id": f"{found[0]['run']}#{secret}"}
+        return [*found, extra], empty
+
+    clean_env.setattr(script, "items_for", with_secret_field)
+
+    assert cli("build").exit_code == 0
+
+    for path in (tmp_path / "evals" / "cases" / "analyst").glob("*.yaml"):
+        assert secret not in path.read_text(encoding="utf-8"), path.name
+    case = read(tmp_path / "evals" / "cases" / "analyst" / "labelled.yaml")
+    assert any(u["mode"].startswith("[REDACTED:") for u in case["hand"]["unmatched"])
+
+
+@pytest.mark.db
+def test_build_leaves_signatures_as_the_items_made_them(
+    store: tuple[str, dict[str, uuid.UUID]], cli: Callable[..., Any], clean_env: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:  # fmt: skip
+    """`token:extra` reads as a secret to whole-text redaction; redacting a signature again
+    would merge groups that the case's own checks keep apart."""
+    from flight_recorder.cli import app
+
+    clean_env.setenv("AFR_DATABASE_URL", store[0])
+    real = script.items_for
+
+    def with_token_fields(*args: Any) -> Any:
+        found, empty = real(*args)
+        extra = [
+            dict(found[0]) | {"id": f"{found[0]['run']}#token", "signature": "token:extra"},
+            dict(found[1]) | {"id": f"{found[1]['run']}#token", "signature": "token:wrong"},
+        ]
+        return [*found, *extra], empty  # fmt: skip
+
+    clean_env.setattr(script, "items_for", with_token_fields)
+
+    assert cli("build").exit_code == 0
+    case = read(tmp_path / "evals" / "cases" / "analyst" / "labelled.yaml")
+    assert {"token:extra", "token:wrong"} <= {i["signature"] for i in case["input"]["items"]}
+    result = runner.invoke(app, ["eval", "run", "--suite", "analyst"])
+    assert result.exit_code == 0, result.output
+    assert "2/2 passed" in result.output  # with no baseline yet, the exit code alone says little
+
+
+@pytest.mark.db
+def test_build_writes_the_hand_modes_sorted_by_item(
+    store: tuple[str, dict[str, uuid.UUID]], cli: Callable[..., Any], clean_env: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:  # fmt: skip
+    clean_env.setenv("AFR_DATABASE_URL", store[0])
+    assert cli("build").exit_code == 0
+
+    hand = read(tmp_path / "evals" / "cases" / "analyst" / "labelled.yaml")["hand"]["items"]
+
+    assert list(hand) == sorted(hand)
+
+
 # --- agreement -----------------------------------------------------------------------------
 
 
@@ -325,6 +401,7 @@ def test_agreement_prints_n_a_when_the_ari_is_undefined(
         "not: [a case",
         "id: labelled\ninput: {items: []}\n",
         "id: labelled\ninput: {items: []}\nhand: {items: {r9#labels: x}, unmatched: []}\n",
+        "id: labelled\ninput: {items: []}\nhand: {items: {}, unmatched: null}\n",
     ],
 )
 def test_agreement_on_a_missing_or_damaged_case_exits_2(
@@ -388,9 +465,8 @@ def test_accepted_counts_unedited_edited_and_deleted_cases_and_lists_the_groups(
         result.output
     )
     assert "groups kept 1 of 2" in result.output
-    assert "20261128T090000Z.json: unedited 2, edited 1, deleted 1, unedited share 50%" in (
-        result.output
-    )
+    assert "cases: unedited 2, edited 1, deleted 1, unedited share 50%" in result.output
+    assert f"deleted: {paths[3].resolve().as_posix()}" in result.output
     assert "total: unedited 2, edited 1, deleted 1, unedited share 50%" in result.output
 
 
@@ -404,6 +480,29 @@ def test_accepted_with_no_logs_says_so(cli: Callable[..., Any]) -> None:
 @pytest.mark.parametrize(
     "damage",
     [
+        lambda d: (d / "a.json").write_text(
+            '{"version": "1", "groups": [], "written": [{"sha256": "x"}]}', encoding="utf-8"
+        ),
+        lambda d: (d / "a.json").write_text(
+            '{"version": "1", "groups": [], "written": ["x"]}', encoding="utf-8"
+        ),
+        lambda d: (d / "a.json").write_text(
+            '{"version": "1", "groups": [], "written": [{"path": "p", "sha256": []}]}',
+            encoding="utf-8",
+        ),
+        lambda d: (d / "a.json").write_text(
+            '{"version": "1", "groups": ["x"], "written": []}', encoding="utf-8"
+        ),
+        lambda d: (d / "a.json").write_text(
+            json.dumps(
+                {
+                    "version": "1",
+                    "groups": [],
+                    "written": [{"path": d.resolve().as_posix(), "sha256": "x"}],
+                }
+            ),
+            encoding="utf-8",
+        ),
         lambda d: log(d, "a.json", [], version="2"),
         lambda d: (d / "a.json").write_text("{not json", encoding="utf-8"),
         lambda d: (d / "a.json").write_text('{"version": "1", "groups": []}', encoding="utf-8"),
@@ -419,4 +518,4 @@ def test_accepted_on_a_damaged_log_exits_2(
     result = cli("accepted")
 
     assert result.exit_code == 2
-    assert re.search(r"error: .*a\.json", result.output)
+    assert re.search(r"error: .*analyst-log", result.output)

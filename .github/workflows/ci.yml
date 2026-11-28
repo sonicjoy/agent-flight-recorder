@@ -62,7 +62,7 @@ jobs:
 
       - name: Eval harness
         # smoke is only graded; the analyst suite runs its own deterministic core, with no
-        # model and no key (docs/evals/harness.md, docs/designs/analyst-eval.md)
+        # model and no API key (docs/evals/harness.md, docs/designs/analyst-eval.md)
         run: |
           uv run afr eval grade --suite smoke
           uv run afr eval run --suite analyst
