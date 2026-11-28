@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Annotated, Any, NoReturn, cast
 
 import typer
-from rich.table import Table
 from sqlalchemy import select
 
 from flight_recorder.analyst.core import VERSION, analyse
@@ -157,14 +156,17 @@ def agreement(root: RootOpt = DEFAULT_ROOT) -> None:
     """Signature against hand mode for every item of the labelled case, with the ARI."""
     signatures, classes, unmatched = _labelled(root)
     columns = [*sorted(set(classes.values())), "unlabelled"]
-    table = Table("signature", *columns, box=None, pad_edge=False)
+    rows = [["signature", *columns]]
     for signature in sorted(set(signatures.values())):
         cells = {c: 0 for c in columns}
         for item, sig in signatures.items():
             if sig == signature:
                 cells[classes.get(item, "unlabelled")] += 1
-        table.add_row(render.text(signature), *(str(cells[c] or "-") for c in columns))
-    render.console().print(table)
+        rows.append([signature, *(str(cells[c] or "-") for c in columns)])
+    # plain padded text, never cut to the terminal's width: it is pasted into the results doc
+    widths = [max(len(row[n]) for row in rows) for n in range(len(rows[0]))]
+    for row in rows:
+        _say("  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip())
     ari = adjusted_rand({i: signatures[i] for i in classes}, classes)
     _say(f"ARI {'n/a' if ari is None else f'{ari:.2f}'} over {len(classes)} matched items")
     unlabelled = len(signatures) - len(classes)

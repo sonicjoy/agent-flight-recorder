@@ -1,0 +1,2 @@
+agent: flight_recorder.analyst.core:analyse
+model: none
