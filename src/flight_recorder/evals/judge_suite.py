@@ -230,25 +230,27 @@ def build_suite(items: list[dict[str, Any]], rubric: dict[str, Any]) -> dict[str
     return files
 
 
-def check_target(folder: Path) -> None:
-    """Refuses a folder that holds another kind of suite: writing would delete its cases.
-    Raises CaseError."""
+def check_target(folder: Path, *, agent: str = AGENT) -> None:
+    """Refuses a folder that holds a suite for another agent than `agent` (the judge unless
+    given): writing would delete its cases. Raises CaseError."""
     settings = folder / f"suite{SUFFIX}"
     if not settings.exists():
         if any(folder.glob(f"*{SUFFIX}")):
-            raise CaseError(f"{folder} holds cases but no suite.yaml: not a judge suite")
+            raise CaseError(f"{folder} holds cases but no suite.yaml: not a suite for {agent}")
         return
-    agent = _load(settings).get("agent")
-    if agent != AGENT:
-        raise CaseError(f"{folder} is a suite for {agent!r}, not the judge: pick another --suite")
+    found = _load(settings).get("agent")
+    if found != agent:
+        raise CaseError(f"{folder} is a suite for {found!r}, not a suite for {agent}: "
+                        "pick another --suite")  # fmt: skip
 
 
-def write_suite(folder: Path, files: dict[str, str]) -> None:
+def write_suite(folder: Path, files: dict[str, str], *, agent: str = AGENT) -> None:
     """Writes every file (replacing what's there) and deletes the folder's other case files,
-    after `check_target`, so no other suite's cases are ever deleted. outputs.jsonl is left
-    alone, and no baseline.json is ever written: the suite never gates. Each file is written
-    beside its target, to a new file, and swapped in, so no link is ever written through."""
-    check_target(folder)
+    after `check_target(folder, agent=agent)`, so no other suite's cases are ever deleted.
+    outputs.jsonl and baseline.json are left alone; this never writes a baseline (the judge
+    suite never gates). Each file is written beside its target, to a new file, and swapped
+    in, so no link is ever written through."""
+    check_target(folder, agent=agent)
     folder.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         partial = folder / f".{name}.{os.getpid()}.tmp"
