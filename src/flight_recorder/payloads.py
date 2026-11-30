@@ -13,6 +13,8 @@ VALUE_CHARS = 400  # room for a rationale
 CALL_CHARS = 1_000
 ANSWER_CHARS = 400
 PLAIN_DEPTH = 20
+TOO_DEEP = "(nested too deeply to show)"
+"""Shown in place of a recorded value too deeply nested to walk or send as JSON."""
 
 
 def cut(value: str, width: int) -> str:

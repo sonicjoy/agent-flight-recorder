@@ -3,8 +3,9 @@
 export function duration(ms: number | null): string {
   if (ms === null) return "open";
   if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
-  return `${Math.floor(ms / 60_000)} m ${Math.round((ms % 60_000) / 1000)} s`;
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)} s`;
+  const seconds = Math.round(ms / 1000); // round once, so 119.6 s reads "2 m 0 s", not "1 m 60 s"
+  return `${Math.floor(seconds / 60)} m ${seconds % 60} s`;
 }
 
 export function tokens(input: number | null, output: number | null): string {
@@ -15,7 +16,8 @@ export function tokens(input: number | null, output: number | null): string {
 /** Known cost; "≥" when some of it is unpriced, "unpriced" when none of it is known. */
 export function cost(value: string | null, unpriced: boolean): string {
   if (value === null) return unpriced ? "unpriced" : "";
-  const shown = `$${Number(value).toFixed(4)}`;
+  const amount = Number(value);
+  const shown = amount > 0 && amount < 0.0001 ? "< $0.0001" : `$${amount.toFixed(4)}`;
   return unpriced ? `≥ ${shown}` : shown;
 }
 

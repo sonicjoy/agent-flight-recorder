@@ -49,8 +49,9 @@ date, which is kept at least two weeks back (raise it by hand when updating).
 
 The demo site is the same image built in snapshot mode: it reads `demo/seed.json` in place of
 the API and has no database, no API and nothing from your store beyond the runs in the seed.
-Railway builds it from `ui/Dockerfile` with `VITE_DATA=snapshot` and `CADDYFILE=demo`, from
-`main` only, after CI passes.
+It is meant to be built by Railway from `ui/Dockerfile` with `VITE_DATA=snapshot` and
+`CADDYFILE=demo`, from `main` only, after CI passes (the service is set up with #29's first
+seed).
 
 To refresh the seed (it reads your store read-only, reprices with today's `pricing.yaml`, and
 refuses to write a leak):
@@ -77,6 +78,15 @@ New-Item -ItemType Directory -Force C:\afr-demo; git -C C:\afr-demo init; git -C
 uv run afr hook install --project C:\afr-demo
 ```
 
-Run `claude` in `C:\afr-demo` for one small task, then `uv run afr hook uninstall --project
-C:\afr-demo`. Read the session's spans before exporting it: the leak check catches paths,
-emails and your listed identifiers, not everything you might not want published.
+Then start Claude Code there with no MCP servers, so the session can't call tools that read
+your own data (the `afr` tools read your store, and their answers would be recorded):
+
+```powershell
+claude --strict-mcp-config
+```
+
+Give it one small task, exit, and run `uv run afr hook uninstall --project C:\afr-demo`.
+Before exporting, read the session's spans for anything from outside `C:\afr-demo`: other
+folders or repositories, your own notes or memory files, tool output that quotes other
+sessions. The leak check catches paths, emails and your listed identifiers; it can't judge
+the rest. The export also refuses any text today's redactor would still redact.

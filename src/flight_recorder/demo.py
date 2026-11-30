@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 import uuid
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, cast
+from urllib.parse import unquote
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,19 +25,42 @@ from flight_recorder.redact.patterns import PATTERNS
 from flight_recorder.store.labels import HUMAN, add_label, labels_of
 from flight_recorder.store.models import Run, Span
 from flight_recorder.store.published import money, run_row, span_rows
-from flight_recorder.store.read import span_content, span_tree, summaries_of
+from flight_recorder.store.read import is_unpriced, span_content, span_tree, summaries_of
 from flight_recorder.store.write import RunIn, SpanIn, record_run, span_cost
 
 DEMO_EMAIL = "afr-demo@example.com"
 """The git identity the demo Claude Code session is recorded with."""
 
-HOME = re.compile(r"[a-z]:(?:\\{1,2}|/)users(?:\\{1,2}|/)|/home/|/users/|~/", re.IGNORECASE)
+HOME = re.compile(
+    r"""
+      [a-z]:(?:\\+|/)users(?:\\+|/)     # C:\Users\, C:\\Users\\ (escaped, any depth), C:/Users/
+    | \\+(?:users|home)\\+              # \Users\x with no drive, \\wsl.localhost\...\home\x
+    | (?<![\w.-])(?:/mnt)?/[a-z]/users/  # /c/Users/ (Git Bash), /mnt/c/Users/ (WSL)
+    | (?<![\w.-])/(?:home|users)/        # /home/x, /Users/x; not a URL's /users/ path
+    | ~/
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
 EMAIL = next(p.regex for p in PATTERNS if p.name == "email")
 
 ALLOWED_PATHS = re.compile(r"/home/afr/|~/\.afr(?![\w.-])", re.IGNORECASE)
 """The container's own home: expected in recorded text and nobody's."""
 ALLOWED_EMAILS = frozenset({DEMO_EMAIL, "noreply@anthropic.com"})
 PLAIN_KEY = re.compile(r"[a-z_]{1,30}")
+INVISIBLE = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]")
+SEPARATORS = re.compile(r"[\W_]+")  # keeps letters of any script: "José" stays "josé"
+
+
+def _plain(text: str) -> str:
+    """Text as the checks read it: URL-decoded, full-width and other compatibility forms
+    folded (NFKC), invisible characters dropped, lower case."""
+    return INVISIBLE.sub("", unicodedata.normalize("NFKC", unquote(text))).lower()
+
+
+def _words(text: str) -> str:
+    """Letters and digits, every other run of characters one space: "Ada.Lovelace",
+    "ada  lovelace" and "ada%20lovelace" all read "ada lovelace"."""
+    return f" {SEPARATORS.sub(' ', _plain(text)).strip()} "
 
 
 def _strings(value: Any) -> Iterator[tuple[str, str]]:
@@ -64,18 +89,36 @@ def find_leaks(value: Any, denylist: Sequence[str] = ()) -> list[str]:
     Findings say where and what, never the matched text, so a failing check can be shown
     in a CI log without repeating the leak.
     """
-    entries = [e.strip().lower() for e in denylist if e.strip()]
+    entries = [w for e in denylist if (w := _words(e)).strip()]
     findings: list[str] = []
     for where, text in _strings(value):
-        place = where.removeprefix("$.").removeprefix("$")
-        if HOME.search(ALLOWED_PATHS.sub(" ", text)):
+        place = _place(where)
+        plain = _plain(text)
+        if HOME.search(ALLOWED_PATHS.sub(" ", plain)):
             findings.append(f"{place}: home folder")
-        if any(m.group().lower() not in ALLOWED_EMAILS for m in EMAIL.finditer(text)):
+        if any(m.group() not in ALLOWED_EMAILS for m in EMAIL.finditer(plain)):
             findings.append(f"{place}: email address")
-        lowered = text.lower()
-        if any(e in lowered for e in entries):
+        words = _words(text)
+        if any(e in words for e in entries):  # whole words: "sonic" never matches "sonicjoy"
             findings.append(f"{place}: denylist entry")
     return sorted(findings)
+
+
+def find_unredacted(value: Any, redactor: Redactor) -> list[str]:
+    """Where today's redactor would still redact something: a secret that was stored before
+    a pattern for it existed. Names the place and the kinds, never the text."""
+    findings: list[str] = []
+    for where, text in _strings(value):
+        counts = redactor.redact(text).counts
+        if counts:
+            findings.append(
+                f"{_place(where)}: would be redacted today ({', '.join(sorted(counts))})"
+            )
+    return sorted(findings)
+
+
+def _place(where: str) -> str:
+    return where.removeprefix("$.").removeprefix("$")
 
 
 # --- the seed file ---------------------------------------------------------------------------
@@ -88,10 +131,6 @@ PRICING_INPUTS = ("cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_
 
 class SeedError(Exception):
     """A run that can't go into the seed, or a seed that can't be loaded."""
-
-
-def _unpriced(cost: Decimal | None, input_tokens: int | None, output_tokens: int | None) -> bool:
-    return cost is None and (input_tokens is not None or output_tokens is not None)
 
 
 def export_entry(session: Session, run: Run, now: datetime) -> dict[str, Any]:
@@ -112,6 +151,12 @@ def export_entry(session: Session, run: Run, now: datetime) -> dict[str, Any]:
         node = nodes[row["id"]]
         usage = {k: node.usage[k] for k in PRICING_INPUTS if node.usage.get(k) is not None}
         content = span_content(session, node.id)
+        try:
+            json.dumps([content.input, content.output])
+        except RecursionError:
+            raise SeedError(
+                f"run {run.external_id}: span {node.external_id} is nested too deeply to publish"
+            ) from None
         cost = span_cost(
             SpanIn(
                 external_id=node.external_id,
@@ -128,7 +173,7 @@ def export_entry(session: Session, run: Run, now: datetime) -> dict[str, Any]:
             row
             | {
                 "cost_usd": money(cost),
-                "unpriced": _unpriced(cost, node.input_tokens, node.output_tokens),
+                "unpriced": is_unpriced(cost, node.input_tokens, node.output_tokens),
                 "external_id": node.external_id,
                 "parent_external_id": parents[node.id],
                 "usage": usage,
@@ -163,6 +208,9 @@ def export_entry(session: Session, run: Run, now: datetime) -> dict[str, Any]:
 
 def seed_document(entries: Sequence[dict[str, Any]], exported_at: datetime) -> dict[str, Any]:
     """The seed file's content: its version, when it was exported, and the runs newest first."""
+    ids = [e["run"]["id"] for e in entries]
+    if len(set(ids)) != len(ids):
+        raise SeedError("a run is in the seed twice")
     runs = sorted(entries, key=lambda e: (e["run"]["started_at"], e["run"]["id"]), reverse=True)
     return {
         "schema_version": SEED_VERSION,

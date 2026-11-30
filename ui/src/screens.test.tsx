@@ -84,6 +84,41 @@ describe("RunView", () => {
   });
 });
 
+describe("fixes from review", () => {
+  it("shows a span's model on its row", async () => {
+    render(<RunView source={fakeSource([spanRow(1, { model: "anthropic:claude-opus-5-5" })])} id="r1" />);
+    expect(await screen.findByText(/anthropic:claude-opus-5-5/)).toBeTruthy();
+  });
+
+  it("clears a failed run's error when another run opens", async () => {
+    const source: DataSource = {
+      ...fakeSource([spanRow(0)]),
+      getRun: async (id) => {
+        if (id === "bad") throw new Error("gone");
+        return { run: runRow(), spans: [spanRow(0)] };
+      },
+    };
+    const { rerender } = render(<RunView source={source} id="bad" />);
+    expect(await screen.findByText(/gone/)).toBeTruthy();
+    rerender(<RunView source={source} id="r1" />);
+    expect(await screen.findByRole("row", { name: /span 0/ })).toBeTruthy();
+    expect(screen.queryByText(/gone/)).toBeNull();
+  });
+
+  it("says when the list stops at its limit", async () => {
+    const many: DataSource = { ...fakeSource([]), listRuns: async (limit) => Array.from({ length: limit }, (_, i) => runRow({ id: `r${i}` })) };
+    render(<RunList source={many} />);
+    expect(await screen.findByText(/newest 100 runs/i)).toBeTruthy();
+  });
+
+  it("survives a malformed escape in the URL", async () => {
+    window.location.hash = "#/runs/%E0%A4%A";
+    render(<App source={{ ...fakeSource([]), getRun: async (id) => { throw new Error(`run ${id} not found`); } }} demo={false} />);
+    expect(await screen.findByText(/not found/)).toBeTruthy();
+    window.location.hash = "";
+  });
+});
+
 describe("App", () => {
   it("shows the demo banner in snapshot mode only", async () => {
     const { unmount } = render(<App source={fakeSource([])} demo />);

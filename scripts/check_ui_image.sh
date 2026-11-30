@@ -65,7 +65,12 @@ if [[ "$mode" == compose ]]; then
   check "no seed in compose mode" 404 /seed.json
 else
   check "the seed is served" 200 /seed.json
-  check "nothing is proxied" 404 /v1/runs.json
+  # nothing is proxied: an API path is just a page path here, answered with the app's page
+  if curl -s "http://127.0.0.1:$port/v1/runs" | grep -q 'id="root"'; then
+    echo "ok   nothing is proxied"
+  else
+    echo "FAIL /v1/runs did not answer with the app's page"; failures=$((failures + 1))
+  fi
 fi
 if [[ $(docker exec "$net-ui" id -u) == 0 ]]; then
   echo "FAIL the server runs as root"; failures=$((failures + 1))

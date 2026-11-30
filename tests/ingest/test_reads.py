@@ -6,6 +6,7 @@ import hashlib
 import uuid
 from collections.abc import Callable, Generator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from flight_recorder.ingest.app import create_app
 from flight_recorder.ingest.auth import ApiKeys
+from flight_recorder.ingest.reads import shown
+from flight_recorder.payloads import TOO_DEEP
 from flight_recorder.redact import Redactor
 from flight_recorder.store.db import upgrade
 from flight_recorder.store.labels import add_label
@@ -195,3 +198,40 @@ def test_a_database_that_cant_be_reached_is_503() -> None:
     assert response.status_code == 503
     assert response.headers["Retry-After"]
     assert "password" not in response.text.lower()
+
+
+def test_a_body_deeper_than_fastapis_limit_is_sent(make_database: Callable[[], str]) -> None:
+    """FastAPI's own serializer stops at about 100 levels; the store keeps far deeper."""
+    depth = 150
+    url = make_database()
+    upgrade(url)
+    engine = create_engine(url)
+    deep: Any = "bottom"
+    for _ in range(depth):
+        deep = [deep]
+    try:
+        with Session(engine) as session, session.begin():
+            span = SpanIn(external_id="deep", kind="tool", name="deep", started_at=T0, input=deep)
+            run_id = record_run(session, RunIn(source="otel", external_id="deep", started_at=T0),
+                                [span], redactor=REDACTOR)  # fmt: skip
+        span_id = first_span_of(engine, run_id)
+        response = client(engine).get(f"/v1/runs/{run_id}/spans/{span_id}")
+        assert response.status_code == 200
+        assert response.json()["input"] == deep
+    finally:
+        engine.dispose()
+
+
+def first_span_of(engine: Engine, run_id: uuid.UUID) -> uuid.UUID:
+    with Session(engine) as session:
+        found = session.scalar(select(Span.id).where(Span.run_id == run_id))
+    assert found is not None
+    return found
+
+
+def test_a_value_too_deep_for_json_is_named_not_sent() -> None:
+    deep: Any = "bottom"
+    for _ in range(5000):  # deeper than any recursion limit
+        deep = [deep]
+    assert shown(deep) == TOO_DEEP
+    assert shown({"a": [1]}) == {"a": [1]}

@@ -24,6 +24,8 @@ export function RunList({ source }: { source: DataSource }) {
   if (runs === null) return <p className="muted">Loading runs…</p>;
   if (runs.length === 0) return <p className="muted">No runs recorded yet.</p>;
   return (
+    <>
+    {runs.length === LIMIT && <p className="muted">The newest {LIMIT} runs.</p>}
     <table className="runs">
       <thead>
         <tr>
@@ -43,7 +45,10 @@ export function RunList({ source }: { source: DataSource }) {
             <td>
               <a href={`#/runs/${encodeURIComponent(run.id)}`}>{run.name ?? run.external_id}</a>
             </td>
-            <td>{run.agent ?? run.source}</td>
+            <td>
+              {run.agent ?? run.source}
+              {run.agent && <span className="muted"> ({run.source})</span>}
+            </td>
             <td>
               <span className={`state state-${run.state}`}>{run.state}</span>
             </td>
@@ -52,8 +57,8 @@ export function RunList({ source }: { source: DataSource }) {
             <td>{tokens(run.input_tokens, run.output_tokens)}</td>
             <td>{cost(run.cost_usd, run.unpriced)}</td>
             <td>
-              {run.failure_modes.map((m) => (
-                <span key={`${m.failure_mode}-${m.source}`} className="mode" title={`labelled by ${m.source}`}>
+              {run.failure_modes.map((m, i) => (
+                <span key={`${m.failure_mode}-${m.source}-${i}`} className="mode" title={`labelled by ${m.source}`}>
                   {m.failure_mode}
                 </span>
               ))}
@@ -62,5 +67,6 @@ export function RunList({ source }: { source: DataSource }) {
         ))}
       </tbody>
     </table>
+    </>
   );
 }

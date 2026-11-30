@@ -307,3 +307,32 @@ def test_export_refuses_an_unknown_run(cli: Callable[..., Any], tmp_path: Path) 
     result = cli("export", "--run", "nope")
     assert result.exit_code == 2
     assert "nope" in result.output
+
+
+def test_a_run_twice_is_refused(session: Session) -> None:
+    entry = export_entry(session, run_of(session, record(session, "t1")), NOW)
+    with pytest.raises(SeedError, match="twice"):
+        seed_document([entry, entry], NOW)
+
+
+def test_a_body_too_deep_to_publish_is_refused(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import flight_recorder.demo as demo
+    from flight_recorder.store.read import SpanContent
+
+    deep: Any = "bottom"
+    for _ in range(5000):  # deeper than JSON can carry (the store keeps nearly that)
+        deep = [deep]
+    monkeypatch.setattr(demo, "span_content", lambda _session, _id: SpanContent(deep, None))
+    run_id = record(session, "t1")
+    with pytest.raises(SeedError, match="nested too deeply"):
+        export_entry(session, run_of(session, run_id), NOW)
+
+
+def test_export_refuses_a_run_named_twice(cli: Callable[..., Any], tmp_path: Path) -> None:
+    (tmp_path / "demo" / ".denylist").write_text("Ada Lovelace\n", encoding="utf-8")
+    result = cli("export", "--run", "t1", "--run", "t1")
+    assert result.exit_code == 2
+    assert "twice" in result.output
+    assert not (tmp_path / "demo" / "seed.json").exists()

@@ -7,12 +7,15 @@ describe("format", () => {
     ["0.0123", true, "≥ $0.0123"], // part of the cost is known
     [null, true, "unpriced"],
     [null, false, ""], // nothing to price
+    ["0.00000003", false, "< $0.0001"], // priced, but too small for four places
+    ["0", false, "$0.0000"],
   ] as const)("cost(%s, %s) is %s", (value, unpriced, shown) => {
     expect(cost(value, unpriced)).toBe(shown);
   });
 
   it("shows durations in the unit that reads best", () => {
     expect([duration(null), duration(42.4), duration(1500), duration(125_000)]).toEqual(["open", "42 ms", "1.5 s", "2 m 5 s"]);
+    expect([duration(59_949), duration(59_950), duration(119_600)]).toEqual(["59.9 s", "1 m 0 s", "2 m 0 s"]);
   });
 
   it("shows tokens only when there are some", () => {

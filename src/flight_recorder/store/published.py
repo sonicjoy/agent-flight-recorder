@@ -27,7 +27,7 @@ def _time(value: datetime | None) -> str | None:
 
 
 def money(value: Decimal | None) -> str | None:
-    return None if value is None else str(value)
+    return None if value is None else format(value, "f")  # never "0E-8"
 
 
 def _ms(start: datetime, end: datetime | None) -> float | None:

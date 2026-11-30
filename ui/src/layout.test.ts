@@ -102,3 +102,12 @@ describe("layout properties", () => {
     }
   });
 });
+
+describe("layout at scale", () => {
+  it("handles a 200,000-span session without overflowing the stack", () => {
+    const spans = Array.from({ length: 200_000 }, (_, i) => span({ offset_ms: i, duration_ms: 1 }));
+    const bars = layout(spans);
+    expect(bars).toHaveLength(200_000);
+    expect(bars[199_999]?.left).toBeCloseTo(199_999 / 200_001, 9);
+  });
+});

@@ -292,3 +292,9 @@ def test_span_body_returns_a_span_only_from_its_own_run(session: Session) -> Non
     assert span_body(session, first, root.id) == SpanContent("hi", "yo")
     assert span_body(session, second, root.id) is None
     assert span_body(session, first, uuid.uuid4()) is None
+
+
+def test_costs_are_plain_decimal_text() -> None:
+    (row,) = span_rows(build_tree([node(1, cost_usd=Decimal("0.00000003"))]))
+    assert row["cost_usd"] == "0.00000003"  # never "3E-8"
+    assert run_row(summary(known_cost=Decimal("0E-8")), [])["cost_usd"] == "0.00000000"

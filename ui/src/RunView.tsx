@@ -18,6 +18,7 @@ export function RunView({ source, id }: { source: DataSource; id: string }) {
   useEffect(() => {
     let live = true;
     setDetail(null);
+    setError(null);
     setSelected(null);
     setShowAll(false);
     source.getRun(id).then(
@@ -52,8 +53,8 @@ export function RunView({ source, id }: { source: DataSource; id: string }) {
             {key.split(".").slice(-2).join(".")}: {String(value)}
           </span>
         ))}
-        {run.failure_modes.map((m) => (
-          <span key={`${m.failure_mode}-${m.source}`} className="mode" title={`labelled by ${m.source}`}>
+        {run.failure_modes.map((m, i) => (
+          <span key={`${m.failure_mode}-${m.source}-${i}`} className="mode" title={`labelled by ${m.source}`}>
             {m.failure_mode}
           </span>
         ))}
@@ -81,6 +82,7 @@ export function RunView({ source, id }: { source: DataSource; id: string }) {
                 <div className="label" style={{ paddingLeft: bar.indent * INDENT_PX }}>
                   {s.depth > MAX_INDENT && <span className="depth">{s.depth}</span>}
                   <span className={`kind kind-${s.kind}`}>{s.kind}</span> {s.name}
+                  {s.model && <span className="muted"> {s.model}</span>}
                 </div>
                 <div className="track">
                   <div

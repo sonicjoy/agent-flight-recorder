@@ -9,7 +9,12 @@ const REPO = "https://github.com/sonicjoy/agent-flight-recorder";
  *  router library (docs/designs/replay-ui.md, Non-Goals). */
 function routeOf(hash: string): string | null {
   const match = /^#\/runs\/(.+)$/.exec(hash);
-  return match?.[1] ? decodeURIComponent(match[1]) : null;
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1]; // a malformed %-escape: look it up as typed (it won't be found)
+  }
 }
 
 export function App({ source, demo }: { source: DataSource; demo: boolean }) {

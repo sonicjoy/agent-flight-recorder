@@ -121,6 +121,11 @@ def _state_clause(state: RunState, now: datetime) -> ColumnElement[bool]:
     return and_(Run.ended_at.is_not(None), Run.status == state)
 
 
+def is_unpriced(cost: Decimal | None, input_tokens: int | None, output_tokens: int | None) -> bool:
+    """A span with tokens but no cost: its model isn't in pricing.yaml (`_unpriced` in SQL)."""
+    return cost is None and (input_tokens is not None or output_tokens is not None)
+
+
 def _unpriced() -> ColumnElement[bool]:
     """A span with tokens but no cost: its model isn't in pricing.yaml."""
     return and_(
@@ -263,9 +268,7 @@ class SpanNode:
 
     @property
     def unpriced(self) -> bool:
-        return self.cost_usd is None and (
-            self.input_tokens is not None or self.output_tokens is not None
-        )
+        return is_unpriced(self.cost_usd, self.input_tokens, self.output_tokens)
 
     def path(self) -> list[SpanNode]:
         """This span and its ancestors, root first."""

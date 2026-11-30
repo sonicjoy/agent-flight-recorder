@@ -13,12 +13,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated, Any, NoReturn
 
 import typer
 
 from flight_recorder import demo
 from flight_recorder.cli.runs import open_store
+from flight_recorder.redact import default_redactor
 from flight_recorder.store.read import AmbiguousRunError, RunNotFoundError, resolve_run
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
@@ -50,28 +51,32 @@ def export(
     entries = denylist.read_text(encoding="utf-8").splitlines()
     now = datetime.now(UTC)
     with open_store() as session:
-        exported: list[dict[str, object]] = []
+        exported: list[dict[str, Any]] = []
         for ref in runs:
             try:
                 run = resolve_run(session, ref)
                 exported.append(demo.export_entry(session, run, now))
             except (RunNotFoundError, AmbiguousRunError, demo.SeedError) as error:
                 _fail(f"{ref}: {error}")
-    text = demo.dumps(demo.seed_document(exported, now))
+    try:
+        document = demo.seed_document(exported, now)
+    except demo.SeedError as error:
+        _fail(str(error))
     for entry in exported:
-        run = entry["run"]
-        assert isinstance(run, dict)
-        size = len(demo.dumps(entry).encode())  # pyright: ignore[reportArgumentType]
-        typer.echo(f"{run['external_id']}: {size} bytes")
-    findings = demo.find_leaks(demo.seed_document(exported, now), entries)
+        typer.echo(f"{entry['run']['external_id']}: {len(demo.dumps(entry).encode())} bytes")
+    findings = demo.find_leaks(document, entries) + demo.find_unredacted(
+        document, default_redactor()
+    )
     if findings:
         _fail("not written, the seed would publish:\n" + "\n".join(f"  {f}" for f in findings))
-    size = len(text.encode())
-    if size > demo.MAX_SEED_BYTES:
-        _fail(f"not written: {size} bytes is over the {demo.MAX_SEED_BYTES}-byte cap; drop a run")
+    text = demo.dumps(document).encode()
+    if len(text) > demo.MAX_SEED_BYTES:
+        _fail(
+            f"not written: {len(text)} bytes is over the {demo.MAX_SEED_BYTES}-byte cap; drop a run"
+        )
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(text.encode())
-    typer.echo(f"wrote {out}: {len(exported)} runs, {size} bytes")
+    out.write_bytes(text)
+    typer.echo(f"wrote {out}: {len(exported)} runs, {len(text)} bytes")
 
 
 if __name__ == "__main__":

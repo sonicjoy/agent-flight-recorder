@@ -9,9 +9,17 @@ from typing import Any
 
 import pytest
 
-from flight_recorder.demo import DEMO_EMAIL, find_leaks
+from flight_recorder.demo import DEMO_EMAIL, find_leaks, find_unredacted
+from flight_recorder.redact import Redactor
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def full_width(text: str) -> str:
+    """The text in full-width forms (U+FF01-FF5E, U+3000 for a space)."""
+    return "".join("　" if c == " " else chr(ord(c) + 0xFEE0) for c in text)
+
+
 SEED = ROOT / "demo" / "seed.json"
 DENYLIST = ROOT / "demo" / ".denylist"
 
@@ -27,10 +35,29 @@ DENYLIST = ROOT / "demo" / ".denylist"
         "/Users/someone/repo",
         "see ~/notes.txt",
         "write to someone@example.org please",
+        "C:\\\\\\\\Users\\\\\\\\someone",  # escaped twice: JSON inside a JSON string
+        "\\Users\\someone\\repo",  # no drive letter
+        "\\\\wsl.localhost\\Ubuntu\\home\\someone",
+        "/c/Users/someone/repo",  # Git Bash
+        "/mnt/c/Users/someone",  # WSL
+        "C%3A%5CUsers%5Csomeone",  # URL-encoded
+        "someone%40example.org",
+        full_width("someone@example.org"),  # full-width
     ],
 )
 def test_home_folders_and_emails_are_found(text: str) -> None:
     assert find_leaks({"a": [text]}) != []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "GET https://api.github.com/users/someone/repos",  # a URL path, not a home folder
+        "see https://example.org/home/page",
+    ],
+)
+def test_url_paths_are_not_home_folders(text: str) -> None:
+    assert find_leaks(text) == []
 
 
 @pytest.mark.parametrize(
@@ -67,6 +94,29 @@ def test_denylist_entries_are_found_ignoring_case_in_keys_too() -> None:
     assert find_leaks({"by": "Ada Lovelace"}, ["ada lovelace"]) != []
     assert find_leaks({"ADA LOVELACE": 1}, ["Ada Lovelace"]) != []
     assert find_leaks({"by": "Ada"}, ["Ada Lovelace"]) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ada.Lovelace",
+        "ada  lovelace",
+        "ada%20lovelace",
+        "ada\u00a0lovelace",  # a non-breaking space
+        "ada lo\u200bvelace",  # a zero-width space inside the word
+        full_width("ADA LOVELACE"),  # full-width letters and space
+        "by ada_lovelace,",
+    ],
+)
+def test_denylist_entries_are_found_however_they_are_written(text: str) -> None:
+    assert find_leaks(text, ["Ada Lovelace"]) != []
+
+
+def test_denylist_entries_match_whole_words_only() -> None:
+    # a user name that is also the start of a public handle must not block every run
+    assert find_leaks("triage sonicjoy/agent-flight-recorder#7", ["sonic"]) == []
+    assert find_leaks("C:\\afr-demo by sonic today", ["sonic"]) != []
+    assert find_leaks("José Núñez wrote this", ["josé núñez"]) != []
 
 
 def test_a_blank_denylist_line_matches_nothing() -> None:
@@ -135,3 +185,20 @@ def test_a_planted_leak_is_found_anywhere_and_a_clean_value_passes() -> None:
 def test_the_committed_seed_has_no_leaks() -> None:
     denylist = DENYLIST.read_text(encoding="utf-8").splitlines() if DENYLIST.exists() else []
     assert find_leaks(json.loads(SEED.read_text(encoding="utf-8")), denylist) == []
+
+
+# --- what today's redactor would still catch ---------------------------------------------------
+
+REDACTOR = Redactor(b"test-key-0123456789abcdef0123456789abcdef")
+
+
+def test_text_todays_redactor_would_change_is_found_by_kind_never_quoted() -> None:
+    token = "ghp_" + "Z9y8" * 9
+    (finding,) = find_unredacted({"spans": [{"output": f"token={token}"}]}, REDACTOR)
+    assert finding.startswith("spans[0].output: would be redacted today (")
+    assert token not in finding
+
+
+def test_already_redacted_and_clean_text_pass() -> None:
+    placeholder = REDACTOR.redact("token ghp_" + "Z9y8" * 9).value
+    assert find_unredacted({"a": placeholder, "b": "labels: ui, milestone 5"}, REDACTOR) == []

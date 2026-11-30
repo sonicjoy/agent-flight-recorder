@@ -29,14 +29,14 @@ const seed = {
 describe("snapshotSource", () => {
   it("lists the seed's runs newest first, up to the limit, fetching the seed once", async () => {
     const calls: Call[] = [];
-    const source = snapshotSource(fakeFetch({ "seed.json": seed }, calls));
+    const source = snapshotSource(fakeFetch({ "/seed.json": seed }, calls));
     expect((await source.listRuns(100)).map((r) => r.id)).toEqual(["b", "a"]);
     expect((await source.listRuns(1)).map((r) => r.id)).toEqual(["b"]);
-    expect(calls).toEqual(["seed.json"]);
+    expect(calls).toEqual(["/seed.json"]);
   });
 
   it("gives a run's spans without the seed-only fields", async () => {
-    const detail = await snapshotSource(fakeFetch({ "seed.json": seed })).getRun("a");
+    const detail = await snapshotSource(fakeFetch({ "/seed.json": seed })).getRun("a");
     expect(detail.run.id).toBe("a");
     expect(detail.spans.map((s) => s.id)).toEqual(["a1", "a2"]);
     for (const key of ["external_id", "parent_external_id", "usage", "input", "output"]) {
@@ -45,14 +45,14 @@ describe("snapshotSource", () => {
   });
 
   it("gives a span's body, and refuses a span of another run", async () => {
-    const source = snapshotSource(fakeFetch({ "seed.json": seed }));
+    const source = snapshotSource(fakeFetch({ "/seed.json": seed }));
     expect(await source.getSpanBody("a", "a2")).toEqual({ input: "in a2", output: "out a2" });
     await expect(source.getSpanBody("b", "a2")).rejects.toThrow(/not found/);
     await expect(source.getRun("zzz")).rejects.toThrow(/not found/);
   });
 
   it("refuses a seed of another version", async () => {
-    const source = snapshotSource(fakeFetch({ "seed.json": { ...seed, schema_version: 2 } }));
+    const source = snapshotSource(fakeFetch({ "/seed.json": { ...seed, schema_version: 2 } }));
     await expect(source.listRuns(10)).rejects.toThrow(/version/);
   });
 });

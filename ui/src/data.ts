@@ -46,21 +46,25 @@ type Seed = {
   runs: { run: RunRow; spans: SeedSpan[] }[];
 };
 
-const SPAN_FIELDS = [
-  "id", "parent_id", "depth", "kind", "name", "model", "status", "error", "started_at",
-  "ended_at", "offset_ms", "duration_ms", "input_tokens", "output_tokens", "cost_usd", "unpriced",
-] as const satisfies readonly (keyof SpanRow)[];
+// Every SpanRow field, checked both ways: a field added to SpanRow and not here fails tsc.
+const SPAN_FIELDS = {
+  id: 1, parent_id: 1, depth: 1, kind: 1, name: 1, model: 1, status: 1, error: 1, started_at: 1,
+  ended_at: 1, offset_ms: 1, duration_ms: 1, input_tokens: 1, output_tokens: 1, cost_usd: 1,
+  unpriced: 1,
+} satisfies Record<keyof SpanRow, 1>;
 
 /** The published row only: the seed also carries what a load needs (ids from the trace,
  *  pricing inputs, the body), which the timeline has no use for. */
 function published(span: SeedSpan): SpanRow {
-  return Object.fromEntries(SPAN_FIELDS.map((key) => [key, span[key]])) as SpanRow;
+  const keys = Object.keys(SPAN_FIELDS) as (keyof SpanRow)[];
+  return Object.fromEntries(keys.map((key) => [key, span[key]])) as SpanRow;
 }
 
 export function snapshotSource(fetcher: typeof fetch = fetch): DataSource {
   let loaded: Promise<Seed> | undefined;
   const seed = () => {
-    loaded ??= getJson<Seed>(fetcher, "seed.json").then((s) => {
+    // from the site root: the page can be served at any path
+    loaded ??= getJson<Seed>(fetcher, "/seed.json").then((s) => {
       if (s.schema_version !== SEED_VERSION) {
         throw new Error(`seed schema_version ${s.schema_version}, expected ${SEED_VERSION}`);
       }

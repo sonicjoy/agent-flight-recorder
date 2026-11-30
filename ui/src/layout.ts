@@ -22,7 +22,10 @@ export type Bar = {
  */
 export function layout(spans: SpanRow[]): Bar[] {
   if (spans.length === 0) return [];
-  const end = Math.max(...spans.map((s) => s.offset_ms + (s.duration_ms ?? 0))) + 1;
+  // a loop, not Math.max(...spans): spreading 150,000 arguments overflows the stack
+  let end = 0;
+  for (const s of spans) end = Math.max(end, s.offset_ms + (s.duration_ms ?? 0));
+  end += 1;
   return spans.map((s) => {
     const open = s.duration_ms === null;
     const length = open ? end - s.offset_ms : s.duration_ms ?? 0;
