@@ -131,6 +131,7 @@ Write each one up as a short ADR in `docs/decisions/` when you make it. They fee
 7. **Eval cases live in git as YAML**, while results live in the database: cases change through review, results accumulate as history. Results are files in git (`outputs.jsonl`) until #34 loads them into the database.
 8. **The server makes no LLM calls.** MCP tools return data (runs, their failures, labels, and runs with the same labelled mode; similar failures by embedding and eval cases come later), and the calling agent's own model does the explaining. The analyst runs as a local job. So the deployed instance needs no LLM key.
 9. **API keys are hashes in one pinned secret.** SHA-256 hashes of random keys, one key per caller, in one Secret Manager secret pinned to a version; revoking one means a new version and a redeploy. Local use needs no key, and `afr serve` refuses to listen beyond loopback without keys ([design](designs/api-key-auth.md)).
+10. **The public demo is a file, never the API.** The replay UI's public site reads a committed seed of demo runs (`demo/seed.json`), with only published fields and checked for leaks; the read API exists only where the API runs without keys, so it is never on the deployed instance ([design](designs/replay-ui.md)).
 
 ## Weekly plan
 
@@ -228,7 +229,7 @@ Cut in this order:
 3. Comparison with promptfoo or DeepEval (#20), stretch
 4. The analyst's own eval suite (#23), keeping its group agreement and accepted-case numbers; the any-agent claim then rests on the design and the analyst's metrics
 5. Terraform falls back to a documented `gcloud run deploy`, though keep Terraform if at all possible since job ads ask for it
-6. The replay UI shrinks to a run list plus a timeline, with no span detail panel
+6. The replay UI's filter and paging UI (#29's step 10; the API keeps `limit`). The span panel stays: it is where the demo shows redacted inputs and outputs
 
 **Never cut:** redaction, the hand error analysis, your own harness, `afr case`, evals in CI, and the quickstart. They're the core of the story.
 
