@@ -111,6 +111,11 @@ def _price(model: str | None, span: SpanIn) -> Decimal | None:
     return None if cost is None else Decimal(str(cost)).quantize(CENT_FRACTION)
 
 
+def span_cost(span: SpanIn) -> Decimal | None:
+    """What record_run would price this span at today (its model as given)."""
+    return _price(span.model, span)
+
+
 def _usage(span: SpanIn) -> dict[str, Any]:
     """Cache and speed details, kept in attributes so a later reprice can use them."""
     usage = {

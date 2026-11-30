@@ -26,7 +26,7 @@ def _time(value: datetime | None) -> str | None:
     return None if value is None else value.astimezone(UTC).isoformat()
 
 
-def _money(value: Decimal | None) -> str | None:
+def money(value: Decimal | None) -> str | None:
     return None if value is None else str(value)
 
 
@@ -51,7 +51,7 @@ def run_row(summary: RunSummary, labels: Sequence[Label]) -> dict[str, Any]:
         "duration_ms": _ms(run.started_at, run.ended_at),
         "input_tokens": run.input_tokens,
         "output_tokens": run.output_tokens,
-        "cost_usd": _money(summary.known_cost),
+        "cost_usd": money(summary.known_cost),
         "unpriced": summary.unpriced,
         "grades": {k: v for k, v in run.attributes.items() if GRADE_KEY.fullmatch(k)},
         "failure_modes": sorted(
@@ -84,7 +84,7 @@ def span_rows(roots: Sequence[SpanNode]) -> list[dict[str, Any]]:
             "duration_ms": _ms(n.started_at, n.ended_at),
             "input_tokens": n.input_tokens,
             "output_tokens": n.output_tokens,
-            "cost_usd": _money(n.cost_usd),
+            "cost_usd": money(n.cost_usd),
             "unpriced": n.unpriced,  # the store's rule: tokens but no price
         }
         for n in nodes
