@@ -397,6 +397,14 @@ class SpanContent:
     output: Any
 
 
+def span_body(session: Session, run_id: uuid.UUID, span_id: uuid.UUID) -> SpanContent | None:
+    """One span's input and output, only if the span belongs to that run."""
+    row = session.execute(
+        select(Span.input, Span.output).where(Span.id == span_id, Span.run_id == run_id)
+    ).one_or_none()
+    return None if row is None else SpanContent(row.input, row.output)
+
+
 def span_content(session: Session, span_id: uuid.UUID) -> SpanContent:
     """One span's input and output (redacted at ingest)."""
     row = session.execute(select(Span.input, Span.output).where(Span.id == span_id)).one()
