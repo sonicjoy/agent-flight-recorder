@@ -1,0 +1,197 @@
+"""The read routes (#29, docs/designs/replay-ui.md §2): mounted only without API keys."""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from collections.abc import Callable, Generator
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, create_engine, select
+from sqlalchemy.orm import Session
+
+from flight_recorder.ingest.app import create_app
+from flight_recorder.ingest.auth import ApiKeys
+from flight_recorder.redact import Redactor
+from flight_recorder.store.db import upgrade
+from flight_recorder.store.labels import add_label
+from flight_recorder.store.models import Run, Span
+from flight_recorder.store.published import body, run_row, span_rows
+from flight_recorder.store.read import RunFilter, find_runs, span_body, span_tree, summaries_of
+from flight_recorder.store.write import RunIn, SpanIn, record_run
+
+pytestmark = pytest.mark.db
+
+REDACTOR = Redactor(b"test-key-0123456789abcdef0123456789abcdef")
+T0 = datetime(2026, 11, 12, 9, 0, tzinfo=UTC)
+KEY = "afr_" + "k" * 40
+
+
+def record(session: Session, external_id: str, minute: int) -> uuid.UUID:
+    at = T0 + timedelta(minutes=minute)
+    spans = [
+        SpanIn(external_id="root", kind="agent", name="triage", started_at=at,
+               ended_at=at + timedelta(seconds=3), input="Triage issue #3", output="ui"),
+        SpanIn(external_id="llm", parent_external_id="root", kind="llm", name="chat",
+               model="anthropic:claude-opus-5-5", started_at=at + timedelta(seconds=1),
+               ended_at=at + timedelta(seconds=2), input_tokens=100, output_tokens=10,
+               input={"messages": ["Triage issue #3"]}, output="labels: ui"),
+    ]  # fmt: skip
+    run = RunIn(source="otel", external_id=external_id, agent="issue-triager", name=external_id,
+                status="ok", started_at=at, ended_at=at + timedelta(seconds=3),
+                attributes={"triager.grade": "wrong", "host.name": "laptop"})  # fmt: skip
+    return record_run(session, run, spans, redactor=REDACTOR)
+
+
+@pytest.fixture
+def store(make_database: Callable[[], str]) -> Generator[tuple[Engine, dict[str, uuid.UUID]]]:
+    url = make_database()
+    upgrade(url)
+    engine = create_engine(url)
+    with Session(engine) as session, session.begin():
+        ids = {name: record(session, name, minute) for minute, name in enumerate(["a", "b", "c"])}
+        add_label(
+            session, ids["b"], "wrong-label", "a private note", author="owner", redactor=REDACTOR
+        )
+    yield engine, ids
+    engine.dispose()
+
+
+def client(engine: Engine, auth: ApiKeys | None = None, host: str = "127.0.0.1:4318") -> TestClient:
+    return TestClient(create_app(engine, REDACTOR, auth=auth), base_url=f"http://{host}")
+
+
+def first_span(engine: Engine, run_id: uuid.UUID) -> uuid.UUID:
+    with Session(engine) as session:
+        found = session.scalar(select(Span.id).where(Span.run_id == run_id, Span.kind == "llm"))
+    assert found is not None
+    return found
+
+
+def test_the_run_list_is_the_builders_output_newest_first(
+    store: tuple[Engine, dict[str, uuid.UUID]],
+) -> None:
+    engine, _ = store
+    response = client(engine).get("/v1/runs?limit=2")
+    assert response.status_code == 200
+    document = response.json()
+    assert document["schema_version"] == 1
+    assert [r["external_id"] for r in document["runs"]] == ["c", "b"]
+    with Session(engine) as session:
+        expected = [
+            run_row(s, []) for s in find_runs(session, RunFilter(limit=2), datetime.now(UTC))
+        ]
+    expected[1]["failure_modes"] = [{"failure_mode": "wrong-label", "source": "human"}]
+    assert document["runs"] == expected
+    assert "laptop" not in response.text and "private note" not in response.text
+
+
+def test_the_default_limit_is_100(store: tuple[Engine, dict[str, uuid.UUID]]) -> None:
+    engine, _ = store
+    assert len(client(engine).get("/v1/runs").json()["runs"]) == 3
+
+
+def test_a_run_is_its_row_and_its_flat_spans(store: tuple[Engine, dict[str, uuid.UUID]]) -> None:
+    engine, ids = store
+    response = client(engine).get(f"/v1/runs/{ids['b']}")
+    assert response.status_code == 200
+    with Session(engine) as session:
+        run = session.get(Run, ids["b"])
+        assert run is not None
+        (summary,) = summaries_of(session, [run], datetime.now(UTC))
+        spans = span_rows(span_tree(session, ids["b"]))
+    assert response.json()["spans"] == spans
+    assert response.json()["run"] == run_row(summary, []) | {
+        "failure_modes": response.json()["run"]["failure_modes"]
+    }
+    assert response.json()["run"]["failure_modes"] == [
+        {"failure_mode": "wrong-label", "source": "human"}
+    ]
+
+
+def test_a_span_body_is_the_stored_input_and_output(
+    store: tuple[Engine, dict[str, uuid.UUID]],
+) -> None:
+    engine, ids = store
+    span = first_span(engine, ids["a"])
+    response = client(engine).get(f"/v1/runs/{ids['a']}/spans/{span}")
+    assert response.status_code == 200
+    with Session(engine) as session:
+        found = span_body(session, ids["a"], span)
+    assert found is not None
+    assert response.json() == {"schema_version": 1} | body(found)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/runs/00000000-0000-0000-0000-000000000000",
+        "/v1/runs/00000000-0000-0000-0000-000000000000/spans/00000000-0000-0000-0000-000000000000",
+    ],
+)
+def test_a_missing_run_or_span_is_404(
+    store: tuple[Engine, dict[str, uuid.UUID]], path: str
+) -> None:
+    engine, _ = store
+    assert client(engine).get(path).status_code == 404
+
+
+def test_a_span_of_another_run_is_404(store: tuple[Engine, dict[str, uuid.UUID]]) -> None:
+    engine, ids = store
+    span = first_span(engine, ids["a"])
+    response = client(engine).get(f"/v1/runs/{ids['b']}/spans/{span}")
+    assert response.status_code == 404
+    assert "labels: ui" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("path", "field"),
+    [
+        ("/v1/runs?limit=0", "limit"),
+        ("/v1/runs?limit=201", "limit"),
+        ("/v1/runs?limit=many", "limit"),
+        ("/v1/runs/not-a-uuid", "run_id"),
+        ("/v1/runs/00000000-0000-0000-0000-000000000000/spans/nope", "span_id"),
+    ],
+)
+def test_a_malformed_id_or_limit_is_400_naming_the_field(
+    store: tuple[Engine, dict[str, uuid.UUID]], path: str, field: str
+) -> None:
+    engine, _ = store
+    response = client(engine).get(path)
+    assert response.status_code == 400
+    assert field in response.json()["error"]
+
+
+def test_with_keys_the_read_routes_do_not_exist(
+    store: tuple[Engine, dict[str, uuid.UUID]],
+) -> None:
+    engine, ids = store
+    digest = hashlib.sha256(KEY.encode()).hexdigest()
+    keyed = client(engine, ApiKeys.parse(f"reader:{digest}"), host="recorder.example.run.app")
+    headers = {"Authorization": f"Bearer {KEY}"}
+    assert keyed.get("/v1/runs", headers=headers).status_code in (404, 405)
+    assert keyed.get(f"/v1/runs/{ids['a']}", headers=headers).status_code == 404
+    assert keyed.get("/v1/runs").status_code == 401  # and without a key, refused first
+
+
+@pytest.mark.parametrize(
+    ("host", "status"), [("127.0.0.1:8080", 200), ("evil.example:8080", 421), ("localhost", 200)]
+)
+def test_without_keys_only_loopback_hosts_may_read(
+    store: tuple[Engine, dict[str, uuid.UUID]], host: str, status: int
+) -> None:
+    engine, _ = store
+    assert client(engine, host=host).get("/v1/runs").status_code == status
+
+
+def test_a_database_that_cant_be_reached_is_503() -> None:
+    engine = create_engine(
+        "postgresql+psycopg://afr:afr@127.0.0.1:1/afr", connect_args={"connect_timeout": 1}
+    )
+    response = client(engine).get("/v1/runs")
+    assert response.status_code == 503
+    assert response.headers["Retry-After"]
+    assert "password" not in response.text.lower()
