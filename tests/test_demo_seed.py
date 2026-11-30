@@ -334,8 +334,26 @@ def test_a_body_too_deep_to_publish_is_refused(
         deep = [deep]
     monkeypatch.setattr(demo, "span_content", lambda _session, _id: SpanContent(deep, None))
     run_id = record(session, "t1")
-    with pytest.raises(SeedError, match="nested too deeply"):
+    with pytest.raises(SeedError, match=r"run t1: span \S+ is nested too deeply"):
         export_entry(session, run_of(session, run_id), NOW)
+
+
+def test_export_names_the_run_too_deep_to_publish(
+    cli: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import flight_recorder.demo as demo
+    from flight_recorder.store.read import SpanContent
+
+    deep: Any = "bottom"
+    for _ in range(1200):
+        deep = [deep]
+    monkeypatch.setattr(demo, "span_content", lambda _session, _id: SpanContent(deep, None))
+    (tmp_path / "demo" / ".denylist").write_text("Ada Lovelace\n", encoding="utf-8")
+    result = cli("export", "--run", "t1")
+    assert result.exit_code == 2, result.output  # a refusal, not a traceback
+    assert "t1" in result.output
+    assert "nested too deeply" in result.output
+    assert not (tmp_path / "demo" / "seed.json").exists()
 
 
 def test_export_refuses_a_run_named_twice(cli: Callable[..., Any], tmp_path: Path) -> None:

@@ -64,10 +64,12 @@ It needs `demo/.denylist`: your own identifiers, one per line (full name, user n
 names, email addresses). The file is git-ignored. Entries match however they are written
 (case, spaces, dots, joined to other words: "Ada Lovelace" also catches "AdaLovelace2").
 Public names the demo has to show, such as the GitHub handle in the repository's links, are
-listed in `PUBLIC_STRINGS` in `src/flight_recorder/demo.py` and skipped before matching, so a
-user name that is part of one can still be listed. CI checks the committed seed against home
-folders and email addresses, and checks that it still loads through `record_run` into exactly
-what it describes; a `pricing.yaml` change fails that check until the seed is exported again.
+listed in `PUBLIC_STRINGS` in `src/flight_recorder/demo.py` and skipped as whole words before
+matching, so a user name that is part of one can still be listed. An entry that holds a public
+name itself (a host name or email domain starting with the handle) is matched with nothing
+skipped. CI checks the committed seed against home folders, email addresses and today's
+redaction patterns, and checks that it still loads through `record_run` into exactly what it
+describes; a `pricing.yaml` change fails that check until the seed is exported again.
 
 ### Recording a demo Claude Code session
 

@@ -12,7 +12,7 @@ import json
 import re
 import unicodedata
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import PurePosixPath, PureWindowsPath
@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from flight_recorder.redact import Redactor
 from flight_recorder.redact.patterns import PATTERNS
+from flight_recorder.safe_text import map_strings
 from flight_recorder.store.labels import HUMAN, add_label, labels_of
 from flight_recorder.store.models import Run, Span
 from flight_recorder.store.published import money, run_row, span_rows
@@ -35,15 +36,16 @@ DEMO_EMAIL = "afr-demo@example.com"
 
 HOME = re.compile(
     r"""
-      [a-z]:(?:\\+|/)users(?:\\+|/)     # C:\Users\, C:\\Users\\ (escaped, any depth), C:/Users/
+      [a-z]:(?:\\*/|\\+)users(?:\\*/|\\+)  # C:\Users\, C:\\Users\\, C:/Users/, C:\/Users\/
     | \\+(?:users|home)\\+              # \Users\x with no drive, \\wsl.localhost\...\home\x
-    | /(?:home|users)/                   # /home/x, /Users/x, /c/Users/x, -v/home/x, \n/home/x
+    | /(?:home|users)\\*/                # /home/x, /Users/x, /c/Users/x, -v/home/x, \/home\/x
     | ~/
     """,
     re.IGNORECASE | re.VERBOSE,
 )
-WEB_PATH = re.compile(r"https?://[^\s\"'<>\\?#]+", re.IGNORECASE)
-"""A web address up to its query or fragment: a /users/ or /home/ there is not a folder."""
+WEB_PATH = re.compile(r"https?://[^\s\"'<>\\?#,;|()]+", re.IGNORECASE)
+"""A web address up to its query, its fragment or punctuation: a /users/ or /home/ there is
+not a folder."""
 EMAIL = next(p.regex for p in PATTERNS if p.name == "email")
 EMAIL_AT_IP = re.compile(r"[\w.+-]+@\[[0-9a-f.:]+\]", re.IGNORECASE)
 
@@ -51,9 +53,15 @@ ALLOWED_PATHS = re.compile(r"/home/afr/|~/\.afr(?![\w.-])", re.IGNORECASE)
 """The container's own home: expected in recorded text and nobody's."""
 ALLOWED_EMAILS = frozenset({DEMO_EMAIL, "noreply@anthropic.com"})
 PUBLIC_STRINGS = ("sonicjoy",)
-"""Public names skipped before denylist matching (the repository owner's handle, in every
-link to the repo), so the owner can list a user name that is part of one."""
-PLACEHOLDER = "<home>"
+"""Public names skipped, as whole words, before denylist matching (the repository owner's
+handle, in every link to the repo), so the owner can list a user name that is part of one.
+An entry that itself holds a public name ("sonicjoy-pc") is matched with nothing skipped."""
+PUBLIC_WORDS = re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, PUBLIC_STRINGS))})(?!\w)")
+HOME_PLACEHOLDER = "<home>"
+HOME_END = r"(?=[\\/\"'<>|\r\n\t]|$)"
+"""Where the exporter's home folder can end: a separator, a quote, a prompt's `>`, a line
+end. Anything else may go on as another folder's name ("C:\\Users\\Ada Lovelace"), which
+is left for the leak check to refuse."""
 PLAIN_KEY = re.compile(r"[a-z_]{1,30}")
 INVISIBLE = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]")
 SEPARATORS = re.compile(r"[\W_]+")  # keeps letters of any script: "José" stays "josé"
@@ -80,23 +88,14 @@ def without_home(value: Any, home: str) -> Any:
     folders = [re.escape(part) for part in path.parts[1:]]
     if not folders:
         raise ValueError(f"no home folder in {home!r}")
-    sep = r"(?:\\+|/)"
+    sep = r"(?:\\*/|\\+)"
     drive = path.drive[:1]
     start = rf"(?:{drive}:|/(?:mnt/)?{drive}){sep}" if windows else sep
-    pattern = re.compile(start + sep.join(folders) + r"(?![\w.-])", re.IGNORECASE)
-    return _map_strings(value, lambda text: pattern.sub(PLACEHOLDER, text))
-
-
-def _map_strings(value: Any, change: Callable[[str], str]) -> Any:
-    """A copy of a JSON value with `change` applied to every string, keys included."""
-    if isinstance(value, str):
-        return change(value)
-    if isinstance(value, list):
-        return [_map_strings(v, change) for v in cast("list[Any]", value)]
-    if isinstance(value, dict):
-        pairs = cast("dict[Any, Any]", value).items()
-        return {change(k) if isinstance(k, str) else k: _map_strings(v, change) for k, v in pairs}
-    return value
+    pattern = re.compile(start + sep.join(folders) + HOME_END, re.IGNORECASE)
+    try:
+        return map_strings(value, lambda text: pattern.sub(HOME_PLACEHOLDER, text))
+    except RecursionError:  # the export's own depth check normally refuses first, by name
+        raise SeedError("a value is nested too deeply to publish") from None
 
 
 def _strings(value: Any) -> Iterator[tuple[str, str]]:
@@ -125,9 +124,11 @@ def find_leaks(value: Any, denylist: Sequence[str] = ()) -> list[str]:
     Findings say where and what, never the matched text, so a failing check can be shown
     in a CI log without repeating the leak.
     """
-    # Inside words too, so joined forms ("sonicpc", "AdaLovelace") are caught: an entry that
-    # is also part of a public name blocks every run holding that name (docs/ui.md).
+    # Inside words too, so joined forms ("sonicpc", "AdaLovelace") are caught. Public names
+    # are skipped as whole words, except for an entry that holds one itself.
     entries = [s for e in denylist if (s := _squashed(e))]
+    own = [e for e in entries if any(p in e for p in PUBLIC_STRINGS)]
+    rest = [e for e in entries if e not in own]
     findings: list[str] = []
     for where, text in _strings(value):
         place = _place(where)
@@ -138,9 +139,9 @@ def find_leaks(value: Any, denylist: Sequence[str] = ()) -> list[str]:
         if any(e not in ALLOWED_EMAILS for e in emails):
             findings.append(f"{place}: email address")
         squashed = _squashed(text)
-        for public in PUBLIC_STRINGS:
-            squashed = squashed.replace(public, "|")  # "|" can't join to an entry
-        if any(e in squashed for e in entries):
+        # split at each public word, so the words either side of it never join
+        skipped = [SEPARATORS.sub("", part) for part in PUBLIC_WORDS.split(plain)]
+        if any(e in squashed for e in own) or any(e in s for e in rest for s in skipped):
             findings.append(f"{place}: denylist entry")
     return sorted(findings)
 
@@ -214,8 +215,9 @@ def export_entry(session: Session, run: Run, now: datetime) -> dict[str, Any]:
         usage = {k: node.usage[k] for k in PRICING_INPUTS if node.usage.get(k) is not None}
         content = span_content(session, node.id)
         try:
-            dumps([content.input, content.output])  # the writer itself: its limit is lower
-        except RecursionError:
+            # the writer itself, at the depth the document holds a span's body
+            dumps({"runs": [{"spans": [{"input": content.input, "output": content.output}]}]})
+        except SeedError:
             raise SeedError(
                 f"run {run.external_id}: span {node.external_id} is nested too deeply to publish"
             ) from None
