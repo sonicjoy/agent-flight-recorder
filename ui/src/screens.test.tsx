@@ -1,0 +1,103 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "./App";
+import type { DataSource } from "./data";
+import { RunList } from "./RunList";
+import { RunView } from "./RunView";
+import type { RunRow, SpanBody, SpanRow } from "./types";
+
+afterEach(cleanup);
+
+function runRow(overrides: Partial<RunRow> = {}): RunRow {
+  return {
+    id: "r1", external_id: "trace-1", source: "otel", agent: "issue-triager",
+    name: "triage sonicjoy/agent-flight-recorder#7", state: "ok",
+    started_at: "2026-11-12T09:00:00+00:00", ended_at: "2026-11-12T09:00:09+00:00",
+    duration_ms: 9000, input_tokens: 2000, output_tokens: 300, cost_usd: "0.0123",
+    unpriced: false, grades: { "triager.grade": "wrong" },
+    failure_modes: [{ failure_mode: "extra-label", source: "human" }],
+    ...overrides,
+  };
+}
+
+function spanRow(n: number, overrides: Partial<SpanRow> = {}): SpanRow {
+  return {
+    id: `s${n}`, parent_id: n === 0 ? null : "s0", depth: n === 0 ? 0 : 1,
+    kind: n === 0 ? "agent" : "llm", name: `span ${n}`, model: null, status: "ok", error: null,
+    started_at: "2026-11-12T09:00:00+00:00", ended_at: "2026-11-12T09:00:01+00:00",
+    offset_ms: n, duration_ms: 100, input_tokens: 10, output_tokens: 5, cost_usd: "0.001",
+    unpriced: false, ...overrides,
+  };
+}
+
+function fakeSource(spans: SpanRow[], bodies: Record<string, SpanBody> = {}): DataSource {
+  return {
+    listRuns: async () => [runRow(), runRow({ id: "r2", name: "second", unpriced: true, cost_usd: null })],
+    getRun: async () => ({ run: runRow(), spans }),
+    getSpanBody: async (_run, span) => bodies[span] ?? { input: null, output: null },
+  };
+}
+
+describe("RunList", () => {
+  it("lists runs with their state, cost and failure modes, each linking to its view", async () => {
+    render(<RunList source={fakeSource([])} />);
+    const link = await screen.findByRole("link", { name: /agent-flight-recorder#7/ });
+    expect(link.getAttribute("href")).toBe("#/runs/r1");
+    expect(screen.getByText("$0.0123")).toBeTruthy();
+    expect(screen.getByText("unpriced")).toBeTruthy();
+    expect(screen.getAllByText(/extra-label/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("RunView", () => {
+  it("draws a row per span, marks errors, and opens a span's body as text", async () => {
+    const spans = [
+      spanRow(0),
+      spanRow(1, { status: "error", error: "TimeoutError: 30s", name: "search_issues", kind: "tool" }),
+      spanRow(2, { name: "chat" }),
+    ];
+    const bodies = { s2: { input: { messages: ["hi"] }, output: "<script>alert(1)</script><b>x</b>" } };
+    render(<RunView source={fakeSource(spans, bodies)} id="r1" />);
+    const rows = await screen.findAllByRole("row", { name: /span|search|chat/ });
+    expect(rows).toHaveLength(3);
+    expect(rows[1]?.getAttribute("data-status")).toBe("error");
+
+    fireEvent.click(screen.getByRole("row", { name: /chat/ }));
+    const panel = await screen.findByRole("region", { name: /span details/i });
+    await waitFor(() => expect(within(panel).getByText(/<script>alert\(1\)<\/script>/)).toBeTruthy());
+    expect(panel.querySelector("script")).toBeNull();
+    expect(panel.querySelector("b")).toBeNull();
+    expect(within(panel).getByText(/"messages"/)).toBeTruthy(); // an object, as indented JSON
+  });
+
+  it("shows the first 500 rows until asked for all", async () => {
+    const spans = Array.from({ length: 620 }, (_, n) => spanRow(n));
+    render(<RunView source={fakeSource(spans)} id="r1" />);
+    await waitFor(() => expect(screen.getAllByRole("row", { name: /span/ })).toHaveLength(500));
+    fireEvent.click(screen.getByRole("button", { name: /show all 620/i }));
+    expect(screen.getAllByRole("row", { name: /span/ })).toHaveLength(620);
+  });
+
+  it("says so when a run has no spans", async () => {
+    render(<RunView source={fakeSource([])} id="r1" />);
+    expect(await screen.findByText("no spans")).toBeTruthy();
+  });
+});
+
+describe("App", () => {
+  it("shows the demo banner in snapshot mode only", async () => {
+    const { unmount } = render(<App source={fakeSource([])} demo />);
+    expect(await screen.findByText(/recorded demo runs/i)).toBeTruthy();
+    unmount();
+    render(<App source={fakeSource([])} demo={false} />);
+    await screen.findByRole("link", { name: /agent-flight-recorder#7/ });
+    expect(screen.queryByText(/recorded demo runs/i)).toBeNull();
+  });
+
+  it("opens a run from its hash route", async () => {
+    window.location.hash = "#/runs/r1";
+    render(<App source={fakeSource([spanRow(0)])} demo={false} />);
+    expect(await screen.findByRole("row", { name: /span 0/ })).toBeTruthy();
+    window.location.hash = "";
+  });
+});

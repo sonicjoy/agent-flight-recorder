@@ -43,3 +43,7 @@ evals/analyst-log/
 
 # The demo seed export: your own identifiers, never committed (#29)
 demo/.denylist
+
+# The replay UI (#29)
+ui/node_modules/
+ui/dist/
