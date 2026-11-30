@@ -1,0 +1,21 @@
+# The public demo site (#29, docs/designs/replay-ui.md §6): the built app and demo/seed.json,
+# nothing else. Railway sets PORT.
+{
+	admin off
+	auto_https off
+}
+
+:{$PORT:8080} {
+	header {
+		Content-Security-Policy "default-src 'self'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	root * /srv
+	# the app's page for paths without a file extension; a missing file (seed.json, an
+	# asset) stays a 404
+	@page not path_regexp \.[A-Za-z0-9]+$
+	rewrite @page /index.html
+	file_server
+}

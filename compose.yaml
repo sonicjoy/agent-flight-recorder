@@ -1,5 +1,5 @@
-# The recorder locally: Postgres with pgvector, a one-off migration, and the ingest API.
-#   docker compose up -d --build   all three; the API on 127.0.0.1:4318 (--build after code changes)
+# The recorder locally: Postgres with pgvector, a one-off migration, the ingest API and the replay UI.
+#   docker compose up -d --build   all four; the API on 127.0.0.1:4318, the replay UI on 127.0.0.1:8080
 #   docker compose up -d db        Postgres only, to run `uv run afr serve` yourself on 4318
 #   docker compose down            stop it all; the data stays in the afr-db volume
 # Port 5433 on the host, so it doesn't clash with a locally installed Postgres on 5432.
@@ -41,7 +41,9 @@ services:
       AFR_REDACTION_KEY:
       # No API keys locally: the container listens on all of its interfaces, so this opt-out
       # is required, and safe only because the port below is published on 127.0.0.1 alone.
-      # Never set it where the port is reachable from a network (it's refused on Cloud Run).
+      # It also mounts the read routes the replay UI uses (#29), so anything that can reach
+      # the port can read what was recorded. Never set it where the port is reachable from a
+      # network (it's refused on Cloud Run).
       AFR_INSECURE_NO_AUTH: "1"
     ports:
       - "127.0.0.1:4318:4318"
@@ -50,6 +52,19 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  # The replay UI (#29): http://127.0.0.1:8080, with /v1/* passed through to the API.
+  ui:
+    build:
+      context: .
+      dockerfile: ui/Dockerfile
+      args:
+        VITE_DATA: api
+        CADDYFILE: compose
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      - api
 
 volumes:
   afr-db:
