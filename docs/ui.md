@@ -53,8 +53,8 @@ It is meant to be built by Railway from `ui/Dockerfile` with `VITE_DATA=snapshot
 `CADDYFILE=demo`, from `main` only, after CI passes (the service is set up with #29's first
 seed).
 
-To refresh the seed (it reads your store read-only, reprices with today's `pricing.yaml`, and
-refuses to write a leak):
+To refresh the seed (it reads your store read-only, reprices with today's `pricing.yaml`,
+writes your home folder as `<home>`, and refuses to write a leak):
 
 ```powershell
 uv run python scripts/demo_seed.py export --run <id> --run <id> ...
@@ -62,9 +62,10 @@ uv run python scripts/demo_seed.py export --run <id> --run <id> ...
 
 It needs `demo/.denylist`: your own identifiers, one per line (full name, user names, host
 names, email addresses). The file is git-ignored. Entries match however they are written
-(case, spaces, dots, joined to other words: "Ada Lovelace" also catches "AdaLovelace2"), so
-don't list a name that is part of a public one the demo has to show, such as a GitHub handle
-in the repository's name: it would block every run. CI checks the committed seed against home
+(case, spaces, dots, joined to other words: "Ada Lovelace" also catches "AdaLovelace2").
+Public names the demo has to show, such as the GitHub handle in the repository's links, are
+listed in `PUBLIC_STRINGS` in `src/flight_recorder/demo.py` and skipped before matching, so a
+user name that is part of one can still be listed. CI checks the committed seed against home
 folders and email addresses, and checks that it still loads through `record_run` into exactly
 what it describes; a `pricing.yaml` change fails that check until the seed is exported again.
 

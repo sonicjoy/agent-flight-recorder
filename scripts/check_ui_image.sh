@@ -65,6 +65,12 @@ if [[ "$mode" == compose ]]; then
   check "no seed in compose mode" 404 /seed.json
 else
   check "the seed is served" 200 /seed.json
+  if curl -s -D - -o /dev/null -H 'Accept-Encoding: gzip' "http://127.0.0.1:$port/seed.json" \
+    | grep -qi '^Content-Encoding: gzip'; then
+    echo "ok   the seed is sent compressed"
+  else
+    echo "FAIL /seed.json was not compressed"; failures=$((failures + 1))
+  fi
   # nothing is proxied: an API path is just a page path here, answered with the app's page
   if curl -s "http://127.0.0.1:$port/v1/runs" | grep -q 'id="root"'; then
     echo "ok   nothing is proxied"

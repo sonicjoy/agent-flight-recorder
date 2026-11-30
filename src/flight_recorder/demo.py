@@ -1,8 +1,9 @@
 """The demo seed (#29, docs/designs/replay-ui.md §3 and §5).
 
 The seed is published: it ships in the public demo site and in the repo. Redaction keeps
-names, paths and hosts on purpose, so before anything is written the leak check below scans
-every string for home folders, email addresses and the owner's own identifiers.
+names, paths and hosts on purpose, so before anything is written the exporter's own home
+folder is replaced with `<home>`, and the leak check below scans every string for home
+folders, email addresses and the owner's own identifiers.
 """
 
 from __future__ import annotations
@@ -11,9 +12,10 @@ import json
 import re
 import unicodedata
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, cast
 from urllib.parse import unquote
 
@@ -40,13 +42,18 @@ HOME = re.compile(
     """,
     re.IGNORECASE | re.VERBOSE,
 )
-WEB_URL = re.compile(r"https?://[^\s\"'<>\\]+", re.IGNORECASE)
-"""Removed before the path check: a web address's /users/ or /home/ path is not a folder."""
+WEB_PATH = re.compile(r"https?://[^\s\"'<>\\?#]+", re.IGNORECASE)
+"""A web address up to its query or fragment: a /users/ or /home/ there is not a folder."""
 EMAIL = next(p.regex for p in PATTERNS if p.name == "email")
+EMAIL_AT_IP = re.compile(r"[\w.+-]+@\[[0-9a-f.:]+\]", re.IGNORECASE)
 
 ALLOWED_PATHS = re.compile(r"/home/afr/|~/\.afr(?![\w.-])", re.IGNORECASE)
 """The container's own home: expected in recorded text and nobody's."""
 ALLOWED_EMAILS = frozenset({DEMO_EMAIL, "noreply@anthropic.com"})
+PUBLIC_STRINGS = ("sonicjoy",)
+"""Public names skipped before denylist matching (the repository owner's handle, in every
+link to the repo), so the owner can list a user name that is part of one."""
+PLACEHOLDER = "<home>"
 PLAIN_KEY = re.compile(r"[a-z_]{1,30}")
 INVISIBLE = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad]")
 SEPARATORS = re.compile(r"[\W_]+")  # keeps letters of any script: "José" stays "josé"
@@ -62,6 +69,34 @@ def _squashed(text: str) -> str:
     """Letters and digits only: "Ada.Lovelace", "ada  lovelace", "ada%20lovelace" and
     "AdaLovelace" all read "adalovelace"."""
     return SEPARATORS.sub("", _plain(text))
+
+
+def without_home(value: Any, home: str) -> Any:
+    """`value` with the folder `home` replaced by `<home>` in every string and key, however
+    the path is written (either slash, escaped backslashes, any case, Git Bash's /c/, WSL's
+    /mnt/c/). Only that folder: another user's home is left for the leak check to refuse."""
+    windows = re.match(r"[A-Za-z]:", home) is not None
+    path = PureWindowsPath(home) if windows else PurePosixPath(home)
+    folders = [re.escape(part) for part in path.parts[1:]]
+    if not folders:
+        raise ValueError(f"no home folder in {home!r}")
+    sep = r"(?:\\+|/)"
+    drive = path.drive[:1]
+    start = rf"(?:{drive}:|/(?:mnt/)?{drive}){sep}" if windows else sep
+    pattern = re.compile(start + sep.join(folders) + r"(?![\w.-])", re.IGNORECASE)
+    return _map_strings(value, lambda text: pattern.sub(PLACEHOLDER, text))
+
+
+def _map_strings(value: Any, change: Callable[[str], str]) -> Any:
+    """A copy of a JSON value with `change` applied to every string, keys included."""
+    if isinstance(value, str):
+        return change(value)
+    if isinstance(value, list):
+        return [_map_strings(v, change) for v in cast("list[Any]", value)]
+    if isinstance(value, dict):
+        pairs = cast("dict[Any, Any]", value).items()
+        return {change(k) if isinstance(k, str) else k: _map_strings(v, change) for k, v in pairs}
+    return value
 
 
 def _strings(value: Any) -> Iterator[tuple[str, str]]:
@@ -97,14 +132,33 @@ def find_leaks(value: Any, denylist: Sequence[str] = ()) -> list[str]:
     for where, text in _strings(value):
         place = _place(where)
         plain = _plain(text)
-        if HOME.search(ALLOWED_PATHS.sub(" ", WEB_URL.sub(" ", plain))):
+        if _home_folder(plain):
             findings.append(f"{place}: home folder")
-        if any(m.group() not in ALLOWED_EMAILS for m in EMAIL.finditer(plain)):
+        emails = [m.group() for m in EMAIL.finditer(plain)] + EMAIL_AT_IP.findall(plain)
+        if any(e not in ALLOWED_EMAILS for e in emails):
             findings.append(f"{place}: email address")
         squashed = _squashed(text)
+        for public in PUBLIC_STRINGS:
+            squashed = squashed.replace(public, "|")  # "|" can't join to an entry
         if any(e in squashed for e in entries):
             findings.append(f"{place}: denylist entry")
     return sorted(findings)
+
+
+def _home_folder(plain: str) -> bool:
+    """A home-folder path in the text. A match is skipped only when it lies inside an exempt
+    span: the allowlisted container home, or the path of a web address (and only a /users/
+    or /home/ there, never a drive letter)."""
+    allowed = [m.span() for m in ALLOWED_PATHS.finditer(plain)]
+    web = [m.span() for m in WEB_PATH.finditer(plain)]
+    for m in HOME.finditer(plain):
+        start, end = m.span()
+        if any(a <= start and end <= b for a, b in allowed):
+            continue
+        if m.group().startswith("/") and any(a <= start and end <= b for a, b in web):
+            continue
+        return True
+    return False
 
 
 def find_unredacted(seed: dict[str, Any], redactor: Redactor) -> list[str]:
@@ -228,7 +282,11 @@ def seed_document(entries: Sequence[dict[str, Any]], exported_at: datetime) -> d
 
 
 def dumps(value: Any) -> str:
-    return json.dumps(value, indent=1, ensure_ascii=False) + "\n"
+    """The seed's text. A value nested deeper than this writer can go is a SeedError."""
+    try:
+        return json.dumps(value, indent=1, ensure_ascii=False) + "\n"
+    except RecursionError:
+        raise SeedError("a value is nested too deeply to publish") from None
 
 
 def load_seed(session: Session, seed: dict[str, Any], redactor: Redactor) -> list[uuid.UUID]:

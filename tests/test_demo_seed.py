@@ -205,7 +205,6 @@ def test_a_seed_of_another_version_is_refused(session: Session) -> None:
         load_seed(session, {"schema_version": 2, "runs": []}, REDACTOR)
 
 
-@pytest.mark.skipif(not SEED.exists(), reason="no demo/seed.json yet (step 4 exports it)")
 def test_the_committed_seed_still_loads_into_what_it_describes(
     make_database: Callable[[], str],
 ) -> None:
@@ -268,6 +267,14 @@ def test_export_refuses_without_a_denylist(cli: Callable[..., Any], tmp_path: Pa
     result = cli("export", "--run", "t1")
     assert result.exit_code == 2
     assert ".denylist" in result.output
+    assert not (tmp_path / "demo" / "seed.json").exists()
+
+
+def test_export_refuses_an_empty_denylist(cli: Callable[..., Any], tmp_path: Path) -> None:
+    (tmp_path / "demo" / ".denylist").write_text("\n  \n", encoding="utf-8")
+    result = cli("export", "--run", "t1")
+    assert result.exit_code == 2
+    assert "is empty" in result.output
     assert not (tmp_path / "demo" / "seed.json").exists()
 
 
@@ -337,3 +344,36 @@ def test_export_refuses_a_run_named_twice(cli: Callable[..., Any], tmp_path: Pat
     assert result.exit_code == 2
     assert "twice" in result.output
     assert not (tmp_path / "demo" / "seed.json").exists()
+
+
+def test_export_writes_the_exporters_home_as_a_placeholder(
+    cli: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store: str
+) -> None:
+    engine = create_engine(store)
+    with Session(engine) as session, session.begin():
+        at = T0 + timedelta(minutes=9)
+        span = SpanIn(external_id="h-root", kind="tool", name="Bash", started_at=at,
+                      ended_at=at + timedelta(seconds=1), status="error",
+                      error=r"C:\Users\Ada\python.exe: No module named pytest",
+                      input={"cwd": "C:/Users/Ada/repo"}, output=None)  # fmt: skip
+        run = RunIn(source="otel", external_id="h1", agent="claude-code", name="home",
+                    status="error", started_at=at, ended_at=at + timedelta(seconds=1))  # fmt: skip
+        record_run(session, run, [span], redactor=REDACTOR)
+    engine.dispose()
+    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: Path(r"C:\Users\Ada")))
+    (tmp_path / "demo" / ".denylist").write_text("Ada Lovelace\n", encoding="utf-8")
+    result = cli("export", "--run", "h1")
+    assert result.exit_code == 0, result.output
+    text = (tmp_path / "demo" / "seed.json").read_text(encoding="utf-8")
+    assert "Users" not in text
+    (written,) = json.loads(text)["runs"][0]["spans"]
+    assert written["error"] == r"<home>\python.exe: No module named pytest"
+    assert written["input"] == {"cwd": "<home>/repo"}
+
+
+def test_dumps_names_a_value_too_deep_to_write() -> None:
+    deep: Any = "bottom"
+    for _ in range(1200):
+        deep = [deep]
+    with pytest.raises(SeedError, match="nested too deeply"):
+        dumps({"runs": [deep]})

@@ -12,6 +12,8 @@
 		Referrer-Policy no-referrer
 		-Server
 	}
+	# seed.json is a few MB of JSON: compressed it is a fraction of that
+	encode zstd gzip
 	root * /srv
 	# the app's page for paths without a file extension; a missing file (seed.json, an
 	# asset) stays a 404

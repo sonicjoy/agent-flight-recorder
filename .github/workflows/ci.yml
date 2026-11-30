@@ -97,7 +97,6 @@ jobs:
           bash scripts/check_ui_image.sh compose afr-ui:compose
 
       - name: Image, demo mode (the app and the seed, as Railway builds it)
-        if: hashFiles('demo/seed.json') != ''
         run: |
           docker build -f ui/Dockerfile --build-arg VITE_DATA=snapshot --build-arg CADDYFILE=demo -t afr-ui:demo .
           bash scripts/check_ui_image.sh demo afr-ui:demo

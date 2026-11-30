@@ -9,7 +9,13 @@ from typing import Any
 
 import pytest
 
-from flight_recorder.demo import DEMO_EMAIL, find_leaks, find_unredacted
+from flight_recorder.demo import (
+    DEMO_EMAIL,
+    PUBLIC_STRINGS,
+    find_leaks,
+    find_unredacted,
+    without_home,
+)
 from flight_recorder.redact import Redactor
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -192,7 +198,6 @@ def test_a_planted_leak_is_found_anywhere_and_a_clean_value_passes() -> None:
         assert find_leaks(planted, ["ada lovelace"]) != [], (leak, planted)
 
 
-@pytest.mark.skipif(not SEED.exists(), reason="no demo/seed.json yet (step 4 exports it)")
 def test_the_committed_seed_has_no_leaks() -> None:
     denylist = DENYLIST.read_text(encoding="utf-8").splitlines() if DENYLIST.exists() else []
     assert find_leaks(json.loads(SEED.read_text(encoding="utf-8")), denylist) == []
@@ -220,6 +225,122 @@ def test_already_redacted_and_clean_text_pass() -> None:
     placeholder = REDACTOR.redact("token ghp_" + "Z9y8" * 9).value
     clean = seed_of({"input": placeholder, "output": "labels: ui, milestone 5"})
     assert find_unredacted(clean, REDACTOR) == []
+
+
+# --- exempt spans: only a match inside one is skipped (fix review 2) ----------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "http://localhost:5173/@fs/C:/Users/x/app.ts",  # a drive path inside a web address
+        "https://example.org/search?cwd=/home/x",  # a folder in a query string
+        "https://example.org/a#/Users/x/",  # or a fragment
+        "/Users/home/afr/x",  # the allowlisted container home inside a real one
+    ],
+)
+def test_a_home_folder_beside_or_inside_an_exempt_span_is_found(text: str) -> None:
+    assert find_leaks(text) == [": home folder"]
+
+
+@pytest.mark.parametrize(
+    "text", ["https://github.com/users/x/repos", "see https://example.org/home/x/ for more"]
+)
+def test_a_web_addresses_own_path_is_still_not_a_home_folder(text: str) -> None:
+    assert find_leaks(text) == []
+
+
+def test_an_email_at_an_ip_address_is_found() -> None:
+    assert find_leaks("mail joe@[10.0.0.1] now") == [": email address"]
+
+
+# --- public strings: skipped before denylist matching -------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://github.com/sonicjoy/agent-flight-recorder",
+        "SonicJoy/issue-triage-agent",
+        "sonic joy",
+    ],
+)
+def test_a_public_string_holding_a_denylisted_name_passes(text: str) -> None:
+    assert "sonicjoy" in PUBLIC_STRINGS
+    assert find_leaks(text, ["sonic"]) == []
+
+
+@pytest.mark.parametrize(
+    "text", ["sonic's notes", "SONIC-PC", "sonicjoy and sonic", "sonicjoysonic"]
+)
+def test_a_denylisted_name_outside_the_public_strings_is_found(text: str) -> None:
+    assert find_leaks(text, ["sonic"]) == [": denylist entry"]
+
+
+# --- the exporter's own home folder is rewritten before the check -------------------------
+
+WINDOWS_HOME = r"C:\Users\Ada"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (r"C:\Users\Ada\repo\x.py", r"<home>\repo\x.py"),
+        (r"c:\users\ada\repo", r"<home>\repo"),
+        (r"C:\\Users\\Ada\\repo", r"<home>\\repo"),  # escaped once, as in JSON text
+        ("C:/Users/Ada/repo", "<home>/repo"),
+        ("/c/Users/Ada/repo", "<home>/repo"),  # Git Bash
+        ("/mnt/c/Users/Ada/repo", "<home>/repo"),  # WSL
+        (r'File "C:\Users\Ada\a.py", line 3', r'File "<home>\a.py", line 3'),
+        (r"cd C:\Users\Ada", "cd <home>"),
+        ("C:\\Users\\Ada\nC:\\Users\\Ada\\b", "<home>\n<home>\\b"),
+    ],
+)
+def test_the_exporters_home_is_replaced_however_it_is_written(text: str, expected: str) -> None:
+    assert without_home(text, WINDOWS_HOME) == expected
+    assert find_leaks(without_home(text, WINDOWS_HOME)) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [r"C:\Users\Adam\repo", r"C:\Users\Ada.old\x", r"C:\Users\Ada-2\x", r"D:\Users\Ada\x"],
+)
+def test_another_folder_is_left_alone_so_the_check_still_refuses_it(text: str) -> None:
+    assert without_home(text, WINDOWS_HOME) == text
+    assert find_leaks(text) == [": home folder"]
+
+
+def test_a_posix_home_is_replaced() -> None:
+    assert without_home("/home/ada/x and /home/adam/x", "/home/ada") == "<home>/x and /home/adam/x"
+
+
+def test_keys_and_nested_values_are_rewritten_and_nothing_else_changes() -> None:
+    value = {r"C:\Users\Ada\k": ["C:/Users/Ada/v", 3, None, True], "n": {"d": "ok"}}
+    assert without_home(value, WINDOWS_HOME) == {
+        r"<home>\k": ["<home>/v", 3, None, True],
+        "n": {"d": "ok"},
+    }
+
+
+def test_a_home_with_no_folder_is_refused() -> None:
+    with pytest.raises(ValueError, match="home"):
+        without_home("x", "C:" + "\\")
+
+
+HOME_SPELLINGS = [r"C:\Users\Ada", "c:/users/ada", r"C:\\Users\\Ada", "/c/Users/Ada"]
+
+
+def test_a_planted_home_is_rewritten_anywhere_and_clean_values_are_unchanged() -> None:
+    rng = random.Random(30)
+    for _ in range(300):
+        clean = random_json(rng)
+        assert without_home(clean, WINDOWS_HOME) == clean
+        # a home ends where a folder name can't go on: "C:\Users\Ada-demo" is another folder
+        leak = rng.choice(HOME_SPELLINGS) + rng.choice([r"\x", "/x", " ", '"'])
+        planted = plant(rng, json.loads(json.dumps(clean)), leak)
+        once = without_home(planted, WINDOWS_HOME)
+        assert find_leaks(once) == [], (leak, planted)
+        assert without_home(once, WINDOWS_HOME) == once  # the placeholder is not rewritten again
 
 
 def seed_of(span: dict[str, Any]) -> dict[str, Any]:
