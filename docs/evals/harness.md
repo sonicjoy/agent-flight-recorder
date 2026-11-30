@@ -23,7 +23,7 @@ def triage(input: dict) -> dict: ...
 
 It is imported into the `afr` process, so it must be installed in the same environment, and it runs with your permissions: run only agents you trust.
 
-**Why the marker.** `suite.yaml` is data, and it names the function `run` calls. Without the marker a YAML file alone could choose any installed function: `subprocess:run` runs a command, and afr's own `flight_recorder.store.db:downgrade` drops every table in the store. The review found three such functions in a row, each after refusing the one before, so the harness doesn't try to list dangerous functions (a blocklist that never ends); it accepts only functions written as agents (an allowlist). The marker is checked after the module is imported, and importing a module runs its top-level code, so a `suite.yaml` still chooses which installed module loads. No harmful chain was found (such modules take their arguments from your command line, not from the YAML), but read a `suite.yaml` from someone else before `afr eval run`. CI runs only `afr eval grade`, which imports no agent at all. What an agent prints goes to stderr, and one case that raises, exits, or answers something that can't be stored gets an error line while the run goes on.
+**Why the marker.** `suite.yaml` is data, and it names the function `run` calls. Without the marker a YAML file alone could choose any installed function: `subprocess:run` runs a command, and afr's own `flight_recorder.store.db:downgrade` drops every table in the store. The review found three such functions in a row, each after refusing the one before, so the harness doesn't try to list dangerous functions (a blocklist that never ends); it accepts only functions written as agents (an allowlist). The marker is checked after the module is imported, and importing a module runs its top-level code, so a `suite.yaml` still chooses which installed module loads. No harmful chain was found (such modules take their arguments from your command line, not from the YAML), but read a `suite.yaml` from someone else before `afr eval run`. CI only grades, with `afr eval grade`, which imports no agent at all; the one exception is the analyst suite, whose agent is this repo's own deterministic code with no model ([analyst.md](analyst.md)). What an agent prints goes to stderr, and one case that raises, exits, or answers something that can't be stored gets an error line while the run goes on.
 
 Command agents (JSON on stdin and stdout, with a timeout) come later. So do Claude Code sessions, which need them.
 
@@ -110,11 +110,11 @@ The baseline is per check, not per case, so a case that failed one field and now
 
 ## The smoke suite
 
-`evals/cases/smoke/` is the harness's own test. Its agent, `flight_recorder.evals.example:triage`, is a few keyword rules with no model and no key, so anyone with a checkout can run it, and CI grades its saved outputs on every PR ("Eval harness (no agent calls)"). **Its score says nothing about the triager or any real agent.**
+`evals/cases/smoke/` is the harness's own test. Its agent, `flight_recorder.evals.example:triage`, is a few keyword rules with no model and no key, so anyone with a checkout can run it, and CI grades its saved outputs on every PR (the "Eval harness" step). **Its score says nothing about the triager or any real agent.**
 
 Its eight cases cover the rules above: label order (smoke-03), "nothing" as `[]` against `null` (smoke-04), a dotted path (smoke-07) and an unreviewed case (smoke-08). Two cases fail on purpose (smoke-05 and smoke-06), so the baseline holds failures: a grading change that wrongly passes them makes `grade` fail in CI.
 
-CI makes no agent calls, so it catches a broken harness or case, not an agent getting worse. That's the live run in #19.
+CI makes no model calls, so for smoke it catches a broken harness or case, not an agent getting worse. That's the live run in #19. The analyst suite is the exception: CI runs its core, which calls no model, so a change to how it groups fails the PR ([analyst.md](analyst.md)).
 
 ## Checking the harness against another grader
 

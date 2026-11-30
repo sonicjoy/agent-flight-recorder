@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -173,6 +174,31 @@ def test_another_kind_of_suite_is_never_overwritten(tmp_path: Path) -> None:
             check_target(folder)
     check_target(judged)
     check_target(tmp_path / "new")
+
+
+def test_the_guard_and_the_writer_serve_another_agents_suite_too(tmp_path: Path) -> None:
+    """#23: the analyst suite reuses them, naming its own agent."""
+    from flight_recorder.evals.judge_suite import check_target
+
+    analyst = "flight_recorder.analyst.core:analyse"
+    folder, judged = tmp_path / "analyst", tmp_path / "judged"
+    (judged).mkdir()
+    write_suite(judged, build_suite(items(), rubric()))
+    files = {"suite.yaml": f"agent: {analyst}\n", "labelled.yaml": "id: labelled\n"}
+
+    write_suite(folder, files, agent=analyst)
+    (folder / "old.yaml").write_text("id: old\n", encoding="utf-8")
+    (folder / "baseline.json").write_text("{}\n", encoding="utf-8")
+    write_suite(folder, files, agent=analyst)
+
+    assert sorted(p.name for p in folder.iterdir()) == ["baseline.json", "labelled.yaml",
+                                                         "suite.yaml"]  # fmt: skip
+    check_target(folder, agent=analyst)
+    with pytest.raises(CaseError, match=re.escape(f"not a suite for {AGENT}")):
+        check_target(folder)  # the judge's default refuses the analyst's suite
+    with pytest.raises(CaseError, match=re.escape(f"not a suite for {analyst}")):
+        write_suite(judged, files, agent=analyst)
+    assert (judged / "suite.yaml").read_text(encoding="utf-8").startswith(f"agent: {AGENT}")
 
 
 def test_a_link_in_a_case_files_place_is_replaced_not_written_through(tmp_path: Path) -> None:

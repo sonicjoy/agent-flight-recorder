@@ -21,7 +21,7 @@ To drop one case of a kept group, delete its file before you commit.
 
 ## The decisions log
 
-Each run writes `evals/analyst-log/<UTC time>.json` (the folder ignores itself with its own `.gitignore`, wherever you run afr: logs name runs from your store): the parameters, every group with its members and whether you kept it, each written case with the sha256 of its text, and each skip. #23 counts a case as accepted without edits when its file still has that hash.
+Each run writes `evals/analyst-log/<UTC time>.json` (the folder ignores itself with its own `.gitignore`, wherever you run afr: logs name runs from your store): the parameters, every group with its members and whether you kept it, each written case with the sha256 of its text, and each skip. `uv run python scripts/analyst_eval.py accepted` counts a case as unedited when its file still has that hash ([evals/analyst.md](evals/analyst.md)).
 
 ## Safety and cost
 

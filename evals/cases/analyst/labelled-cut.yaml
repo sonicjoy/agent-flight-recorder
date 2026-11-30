@@ -1,0 +1,339 @@
+id: labelled-cut
+note: Built by scripts/analyst_eval.py build from the store; rebuild it rather than edit it.
+input:
+  version: '1'
+  items:
+  - id: bb5582ed-a2cf-44ec-85f8-eca719766922#duplicate_of
+    run: bb5582ed-a2cf-44ec-85f8-eca719766922
+    started: '2026-11-12T19:57:30+00:00'
+    signature: duplicate_of:extra
+    text: 'duplicate_of: decided 14; expected (none)'
+  - id: a57591e5-7353-4091-81e6-3fdfb23e1ea6#duplicate_of
+    run: a57591e5-7353-4091-81e6-3fdfb23e1ea6
+    started: '2026-11-12T19:56:52+00:00'
+    signature: duplicate_of:extra
+    text: 'duplicate_of: decided 3; expected (none)'
+  - id: a57591e5-7353-4091-81e6-3fdfb23e1ea6#labels
+    run: a57591e5-7353-4091-81e6-3fdfb23e1ea6
+    started: '2026-11-12T19:56:52+00:00'
+    signature: labels:extra
+    text: 'labels: decided demo-agent, documentation, evals; expected demo-agent'
+  - id: 22492a4e-0471-48d2-ba7c-600209462168#labels
+    run: 22492a4e-0471-48d2-ba7c-600209462168
+    started: '2026-11-12T19:56:47+00:00'
+    signature: labels:wrong
+    text: 'labels: decided analyst, recorder; expected analyst, stretch'
+  - id: 05315166-501e-4cd8-9e48-210816ac517d#labels
+    run: 05315166-501e-4cd8-9e48-210816ac517d
+    started: '2026-11-12T19:56:31+00:00'
+    signature: labels:missed
+    text: 'labels: decided evals; expected evals, stretch'
+  - id: 2025d6ba-3af9-44f1-bb3d-b210a466675f#labels
+    run: 2025d6ba-3af9-44f1-bb3d-b210a466675f
+    started: '2026-11-12T19:56:21+00:00'
+    signature: labels:extra
+    text: 'labels: decided evals, recorder; expected evals'
+  - id: d042059e-978f-4d57-ad85-e8a1a2d1df62#labels
+    run: d042059e-978f-4d57-ad85-e8a1a2d1df62
+    started: '2026-11-12T19:56:06+00:00'
+    signature: labels:extra
+    text: 'labels: decided analyst, evals; expected analyst'
+  - id: a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab#labels
+    run: a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab
+    started: '2026-11-12T19:55:22+00:00'
+    signature: labels:wrong
+    text: 'labels: decided evals, recorder, stretch; expected demo-agent'
+  - id: a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab#milestone
+    run: a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab
+    started: '2026-11-12T19:55:22+00:00'
+    signature: milestone:wrong
+    text: 'milestone: decided Week 3: Evals and guardrails; expected Week 1: Demo agent and foundations'
+  - id: a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab#regression_of
+    run: a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab
+    started: '2026-11-12T19:55:22+00:00'
+    signature: regression_of:missed
+    text: 'regression_of: decided (none); expected 2'
+  - id: 33913704-7dab-4093-8953-6c3478e83bf1#labels
+    run: 33913704-7dab-4093-8953-6c3478e83bf1
+    started: '2026-11-12T19:55:09+00:00'
+    signature: labels:extra
+    text: 'labels: decided evals, stretch; expected evals'
+  - id: cbba338e-12df-4844-a8cf-dd67e917fca1#labels
+    run: cbba338e-12df-4844-a8cf-dd67e917fca1
+    started: '2026-11-12T19:55:00+00:00'
+    signature: labels:extra
+    text: 'labels: decided documentation, stretch; expected documentation'
+  - id: 75b5d95c-eab9-4d79-aad3-5835dc02eb18#labels
+    run: 75b5d95c-eab9-4d79-aad3-5835dc02eb18
+    started: '2026-11-12T19:54:32+00:00'
+    signature: labels:extra
+    text: 'labels: decided documentation, recorder; expected documentation'
+  - id: 75b5d95c-eab9-4d79-aad3-5835dc02eb18#milestone
+    run: 75b5d95c-eab9-4d79-aad3-5835dc02eb18
+    started: '2026-11-12T19:54:32+00:00'
+    signature: milestone:wrong
+    text: 'milestone: decided Week 2: Recorder core; expected Week 5: Replay UI and launch'
+  - id: 823506ee-4751-4d47-8bd8-f6398ea6ee98#labels
+    run: 823506ee-4751-4d47-8bd8-f6398ea6ee98
+    started: '2026-11-12T19:54:07+00:00'
+    signature: labels:extra
+    text: 'labels: decided documentation, infra, stretch; expected infra'
+  - id: 823506ee-4751-4d47-8bd8-f6398ea6ee98#milestone
+    run: 823506ee-4751-4d47-8bd8-f6398ea6ee98
+    started: '2026-11-12T19:54:07+00:00'
+    signature: milestone:wrong
+    text: 'milestone: decided Week 2: Recorder core; expected Week 1: Demo agent and foundations'
+  - id: 823506ee-4751-4d47-8bd8-f6398ea6ee98#regression_of
+    run: 823506ee-4751-4d47-8bd8-f6398ea6ee98
+    started: '2026-11-12T19:54:07+00:00'
+    signature: regression_of:missed
+    text: 'regression_of: decided (none); expected 1'
+  - id: 9783716b-dafa-4fe7-82e3-fea1e6f6f33b#duplicate_of
+    run: 9783716b-dafa-4fe7-82e3-fea1e6f6f33b
+    started: '2026-11-12T19:53:43+00:00'
+    signature: duplicate_of:extra
+    text: 'duplicate_of: decided 29; expected (none)'
+  - id: 33d4765a-1e5e-4486-a0f7-fa377cc5dddc#labels
+    run: 33d4765a-1e5e-4486-a0f7-fa377cc5dddc
+    started: '2026-11-12T19:53:38+00:00'
+    signature: labels:extra
+    text: 'labels: decided evals, recorder; expected evals'
+  - id: adcd5733-858c-414c-b429-bdf811ec36f2#labels
+    run: adcd5733-858c-414c-b429-bdf811ec36f2
+    started: '2026-11-12T19:53:13+00:00'
+    signature: labels:extra
+    text: 'labels: decided documentation, infra; expected infra'
+  - id: adcd5733-858c-414c-b429-bdf811ec36f2#milestone
+    run: adcd5733-858c-414c-b429-bdf811ec36f2
+    started: '2026-11-12T19:53:13+00:00'
+    signature: milestone:wrong
+    text: 'milestone: decided Week 4: Analyst, MCP and deploy; expected Week 2: Recorder core'
+  - id: e428f953-1f43-45e0-97ab-91d2c517c22b#duplicate_of
+    run: e428f953-1f43-45e0-97ab-91d2c517c22b
+    started: '2026-11-12T19:53:09+00:00'
+    signature: duplicate_of:extra
+    text: 'duplicate_of: decided 2; expected (none)'
+  - id: 3ad7f670-8547-4765-b41d-b2f285b4d2bd#labels
+    run: 3ad7f670-8547-4765-b41d-b2f285b4d2bd
+    started: '2026-11-12T19:52:48+00:00'
+    signature: labels:extra
+    text: 'labels: decided recorder, stretch; expected recorder'
+  - id: 65f639b5-a624-412a-a898-a1c27fc0174a#labels
+    run: 65f639b5-a624-412a-a898-a1c27fc0174a
+    started: '2026-11-12T19:51:41+00:00'
+    signature: labels:extra
+    text: 'labels: decided evals, stretch; expected evals'
+  - id: 9bb35d0f-3a65-4da2-9c63-df1e1dcd1707#labels
+    run: 9bb35d0f-3a65-4da2-9c63-df1e1dcd1707
+    started: '2026-11-12T19:51:22+00:00'
+    signature: labels:extra
+    text: 'labels: decided evals, recorder; expected evals'
+  - id: 50ca9163-e94d-40ab-ac69-b889d939f3cf#labels
+    run: 50ca9163-e94d-40ab-ac69-b889d939f3cf
+    started: '2026-11-12T19:51:13+00:00'
+    signature: labels:extra
+    text: 'labels: decided recorder, stretch; expected recorder'
+  - id: c6ab696d-d81c-4e9f-af56-ff062a76fb0c#labels
+    run: c6ab696d-d81c-4e9f-af56-ff062a76fb0c
+    started: '2026-11-12T19:51:08+00:00'
+    signature: labels:extra
+    text: 'labels: decided recorder, stretch; expected recorder'
+  - id: 62a57abc-7cdb-4ff8-9337-628f6648af7f#duplicate_of
+    run: 62a57abc-7cdb-4ff8-9337-628f6648af7f
+    started: '2026-11-12T19:50:32+00:00'
+    signature: duplicate_of:wrong
+    text: 'duplicate_of: decided 30; expected 4'
+  - id: 62a57abc-7cdb-4ff8-9337-628f6648af7f#labels
+    run: 62a57abc-7cdb-4ff8-9337-628f6648af7f
+    started: '2026-11-12T19:50:32+00:00'
+    signature: labels:extra
+    text: 'labels: decided demo-agent, documentation, stretch; expected demo-agent'
+  - id: d99df16b-e6b0-407f-be76-bd6a1348bbc2#labels
+    run: d99df16b-e6b0-407f-be76-bd6a1348bbc2
+    started: '2026-11-12T19:50:06+00:00'
+    signature: labels:wrong
+    text: 'labels: decided evals, ui; expected stretch, ui'
+  - id: 051253eb-8707-4032-9f75-c28dde46c75d#labels
+    run: 051253eb-8707-4032-9f75-c28dde46c75d
+    started: '2026-11-12T19:49:34+00:00'
+    signature: labels:missed
+    text: 'labels: decided documentation; expected documentation, infra'
+  - id: 5c738471-f8af-443e-9a63-54a02f88de33#duplicate_of
+    run: 5c738471-f8af-443e-9a63-54a02f88de33
+    started: '2026-11-12T19:49:21+00:00'
+    signature: duplicate_of:extra
+    text: 'duplicate_of: decided 8; expected (none)'
+  - id: 5c738471-f8af-443e-9a63-54a02f88de33#labels
+    run: 5c738471-f8af-443e-9a63-54a02f88de33
+    started: '2026-11-12T19:49:21+00:00'
+    signature: labels:wrong
+    text: 'labels: decided analyst, recorder; expected analyst, stretch'
+  - id: 65a00918-54e2-4cdf-aef6-72f47feb35fa#labels
+    run: 65a00918-54e2-4cdf-aef6-72f47feb35fa
+    started: '2026-11-12T19:49:18+00:00'
+    signature: labels:wrong
+    text: 'labels: decided analyst, recorder; expected analyst, stretch'
+  - id: 3f792d6a-39de-431e-be4d-1c47a9b6eab8#labels
+    run: 3f792d6a-39de-431e-be4d-1c47a9b6eab8
+    started: '2026-11-12T19:48:43+00:00'
+    signature: labels:extra
+    text: 'labels: decided mcp, recorder; expected mcp'
+  - id: a7eec573-70a0-4d6f-b9e2-49130ccf4bac#duplicate_of
+    run: a7eec573-70a0-4d6f-b9e2-49130ccf4bac
+    started: '2026-11-12T19:48:39+00:00'
+    signature: duplicate_of:extra
+    text: 'duplicate_of: decided 17; expected (none)'
+  - id: a7eec573-70a0-4d6f-b9e2-49130ccf4bac#labels
+    run: a7eec573-70a0-4d6f-b9e2-49130ccf4bac
+    started: '2026-11-12T19:48:39+00:00'
+    signature: labels:missed
+    text: 'labels: decided evals; expected analyst, evals'
+  - id: a7eec573-70a0-4d6f-b9e2-49130ccf4bac#milestone
+    run: a7eec573-70a0-4d6f-b9e2-49130ccf4bac
+    started: '2026-11-12T19:48:39+00:00'
+    signature: milestone:wrong
+    text: 'milestone: decided Week 3: Evals and guardrails; expected Week 4: Analyst, MCP and deploy'
+  - id: 9aeb509d-13a9-4fc8-a2ff-7def51f93d97#duplicate_of
+    run: 9aeb509d-13a9-4fc8-a2ff-7def51f93d97
+    started: '2026-11-12T19:48:06+00:00'
+    signature: duplicate_of:extra
+    text: 'duplicate_of: decided 15; expected (none)'
+  - id: aa3d959f-fcc8-4553-b044-c87915fc7c80#duplicate_of
+    run: aa3d959f-fcc8-4553-b044-c87915fc7c80
+    started: '2026-11-12T19:47:53+00:00'
+    signature: duplicate_of:extra
+    text: 'duplicate_of: decided 19; expected (none)'
+  - id: 30d29643-8933-43fb-9e65-8819c98635dd#labels
+    run: 30d29643-8933-43fb-9e65-8819c98635dd
+    started: '2026-11-12T19:47:49+00:00'
+    signature: labels:extra
+    text: 'labels: decided evals, recorder; expected evals'
+  - id: 8df381cc-4ef3-4b64-a83a-5373216ea98b#duplicate_of
+    run: 8df381cc-4ef3-4b64-a83a-5373216ea98b
+    started: '2026-11-12T19:47:38+00:00'
+    signature: duplicate_of:extra
+    text: 'duplicate_of: decided 22; expected (none)'
+  - id: 38f375b4-a16c-4bca-be00-afb140d7ef09#labels
+    run: 38f375b4-a16c-4bca-be00-afb140d7ef09
+    started: '2026-11-12T19:46:18+00:00'
+    signature: labels:extra
+    text: 'labels: decided documentation, infra, recorder; expected recorder'
+  - id: dca24723-34ea-4dd4-86ae-fd9f7ef825d9#labels
+    run: dca24723-34ea-4dd4-86ae-fd9f7ef825d9
+    started: '2026-11-12T19:46:11+00:00'
+    signature: labels:missed
+    text: 'labels: decided demo-agent; expected demo-agent, stretch'
+  - id: fb8b4a02-879e-40d0-9650-3bc50a2b1408#labels
+    run: fb8b4a02-879e-40d0-9650-3bc50a2b1408
+    started: '2026-11-12T19:45:57+00:00'
+    signature: labels:wrong
+    text: 'labels: decided documentation; expected demo-agent'
+  - id: fb8b4a02-879e-40d0-9650-3bc50a2b1408#milestone
+    run: fb8b4a02-879e-40d0-9650-3bc50a2b1408
+    started: '2026-11-12T19:45:57+00:00'
+    signature: milestone:wrong
+    text: 'milestone: decided Week 5: Replay UI and launch; expected Week 1: Demo agent and foundations'
+  - id: 6aab72ad-4596-488f-b65d-6a7195b66e88#duplicate_of
+    run: 6aab72ad-4596-488f-b65d-6a7195b66e88
+    started: '2026-11-12T19:45:39+00:00'
+    signature: duplicate_of:extra
+    text: 'duplicate_of: decided 3; expected (none)'
+  - id: 6aab72ad-4596-488f-b65d-6a7195b66e88#labels
+    run: 6aab72ad-4596-488f-b65d-6a7195b66e88
+    started: '2026-11-12T19:45:39+00:00'
+    signature: labels:extra
+    text: 'labels: decided demo-agent, infra; expected demo-agent'
+  - id: f09258ca-9fe9-4bce-b16e-f56b4b7ac921#labels
+    run: f09258ca-9fe9-4bce-b16e-f56b4b7ac921
+    started: '2026-11-12T19:11:21+00:00'
+    signature: labels:wrong
+    text: 'labels: decided documentation, ui; expected documentation, infra'
+  - id: b57487a1-14f7-4388-b24c-8468840f82cf#labels
+    run: b57487a1-14f7-4388-b24c-8468840f82cf
+    started: '2026-11-12T19:10:05+00:00'
+    signature: labels:wrong
+    text: 'labels: decided analyst, evals; expected analyst, stretch'
+  - id: 3a78b335-688a-4566-b457-af4bea8319d0#labels
+    run: 3a78b335-688a-4566-b457-af4bea8319d0
+    started: '2026-11-12T18:41:43+00:00'
+    signature: labels:extra
+    text: 'labels: decided demo-agent, documentation; expected demo-agent'
+  params:
+    model: null
+    max_groups: 3
+    max_shown: 5
+checks:
+- type: equals
+  field: groups
+  value:
+  - signature: labels:extra
+    members:
+    - 2025d6ba-3af9-44f1-bb3d-b210a466675f#labels
+    - 30d29643-8933-43fb-9e65-8819c98635dd#labels
+    - 33913704-7dab-4093-8953-6c3478e83bf1#labels
+    - 33d4765a-1e5e-4486-a0f7-fa377cc5dddc#labels
+    - 38f375b4-a16c-4bca-be00-afb140d7ef09#labels
+    - 3a78b335-688a-4566-b457-af4bea8319d0#labels
+    - 3ad7f670-8547-4765-b41d-b2f285b4d2bd#labels
+    - 3f792d6a-39de-431e-be4d-1c47a9b6eab8#labels
+    - 50ca9163-e94d-40ab-ac69-b889d939f3cf#labels
+    - 62a57abc-7cdb-4ff8-9337-628f6648af7f#labels
+    - 65f639b5-a624-412a-a898-a1c27fc0174a#labels
+    - 6aab72ad-4596-488f-b65d-6a7195b66e88#labels
+    - 75b5d95c-eab9-4d79-aad3-5835dc02eb18#labels
+    - 823506ee-4751-4d47-8bd8-f6398ea6ee98#labels
+    - 9bb35d0f-3a65-4da2-9c63-df1e1dcd1707#labels
+    - a57591e5-7353-4091-81e6-3fdfb23e1ea6#labels
+    - adcd5733-858c-414c-b429-bdf811ec36f2#labels
+    - c6ab696d-d81c-4e9f-af56-ff062a76fb0c#labels
+    - cbba338e-12df-4844-a8cf-dd67e917fca1#labels
+    - d042059e-978f-4d57-ad85-e8a1a2d1df62#labels
+    name: labels:extra
+    cause: null
+    representatives:
+    - a57591e5-7353-4091-81e6-3fdfb23e1ea6#labels
+    - 2025d6ba-3af9-44f1-bb3d-b210a466675f#labels
+    - d042059e-978f-4d57-ad85-e8a1a2d1df62#labels
+    error: null
+  - signature: duplicate_of:extra
+    members:
+    - 5c738471-f8af-443e-9a63-54a02f88de33#duplicate_of
+    - 6aab72ad-4596-488f-b65d-6a7195b66e88#duplicate_of
+    - 8df381cc-4ef3-4b64-a83a-5373216ea98b#duplicate_of
+    - 9783716b-dafa-4fe7-82e3-fea1e6f6f33b#duplicate_of
+    - 9aeb509d-13a9-4fc8-a2ff-7def51f93d97#duplicate_of
+    - a57591e5-7353-4091-81e6-3fdfb23e1ea6#duplicate_of
+    - a7eec573-70a0-4d6f-b9e2-49130ccf4bac#duplicate_of
+    - aa3d959f-fcc8-4553-b044-c87915fc7c80#duplicate_of
+    - bb5582ed-a2cf-44ec-85f8-eca719766922#duplicate_of
+    - e428f953-1f43-45e0-97ab-91d2c517c22b#duplicate_of
+    name: duplicate_of:extra
+    cause: null
+    representatives:
+    - bb5582ed-a2cf-44ec-85f8-eca719766922#duplicate_of
+    - a57591e5-7353-4091-81e6-3fdfb23e1ea6#duplicate_of
+    - 9783716b-dafa-4fe7-82e3-fea1e6f6f33b#duplicate_of
+    error: null
+  - signature: labels:wrong
+    members:
+    - 22492a4e-0471-48d2-ba7c-600209462168#labels
+    - 5c738471-f8af-443e-9a63-54a02f88de33#labels
+    - 65a00918-54e2-4cdf-aef6-72f47feb35fa#labels
+    - a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab#labels
+    - b57487a1-14f7-4388-b24c-8468840f82cf#labels
+    - d99df16b-e6b0-407f-be76-bd6a1348bbc2#labels
+    - f09258ca-9fe9-4bce-b16e-f56b4b7ac921#labels
+    - fb8b4a02-879e-40d0-9650-3bc50a2b1408#labels
+    name: labels:wrong
+    cause: null
+    representatives:
+    - 22492a4e-0471-48d2-ba7c-600209462168#labels
+    - a683d4f0-0cd1-45dc-8d14-a2e61ef4d6ab#labels
+    - d99df16b-e6b0-407f-be76-bd6a1348bbc2#labels
+    error: null
+- type: equals
+  field: dropped_groups
+  value: 4
+- type: equals
+  field: dropped_items
+  value: 13
