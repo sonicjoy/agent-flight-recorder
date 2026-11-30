@@ -43,6 +43,9 @@ DENYLIST = ROOT / "demo" / ".denylist"
         "C%3A%5CUsers%5Csomeone",  # URL-encoded
         "someone%40example.org",
         full_width("someone@example.org"),  # full-width
+        "line one\\n/home/someone/x",  # after an escaped newline in JSON text
+        "docker run -v/home/someone/data:/data",
+        "cd ./home/someone",
     ],
 )
 def test_home_folders_and_emails_are_found(text: str) -> None:
@@ -54,6 +57,7 @@ def test_home_folders_and_emails_are_found(text: str) -> None:
     [
         "GET https://api.github.com/users/someone/repos",  # a URL path, not a home folder
         "see https://example.org/home/page",
+        '{"url": "http://localhost:8080/users/me"}',
     ],
 )
 def test_url_paths_are_not_home_folders(text: str) -> None:
@@ -112,11 +116,14 @@ def test_denylist_entries_are_found_however_they_are_written(text: str) -> None:
     assert find_leaks(text, ["Ada Lovelace"]) != []
 
 
-def test_denylist_entries_match_whole_words_only() -> None:
-    # a user name that is also the start of a public handle must not block every run
-    assert find_leaks("triage sonicjoy/agent-flight-recorder#7", ["sonic"]) == []
-    assert find_leaks("C:\\afr-demo by sonic today", ["sonic"]) != []
+@pytest.mark.parametrize("text", ["on adalovelacepc", "AdaLovelace2", "ada-lovelace_notes"])
+def test_denylist_entries_are_found_joined_to_other_words(text: str) -> None:
+    assert find_leaks(text, ["Ada Lovelace"]) != []
+
+
+def test_letters_of_any_script_count() -> None:
     assert find_leaks("José Núñez wrote this", ["josé núñez"]) != []
+    assert find_leaks("Jose Nunez wrote this", ["josé núñez"]) == []
 
 
 def test_a_blank_denylist_line_matches_nothing() -> None:
@@ -151,7 +158,8 @@ LEAKS = ["C:\\Users\\Someone", "/home/someone/", "~/secret", "Someone@Example.or
 
 
 def plant(rng: random.Random, value: Any, leak: str) -> Any:
-    """The value with the leak put somewhere in it: in a string, a new item or a key."""
+    """The value with the leak put somewhere in it: in a string (joined to its neighbours or
+    not), a new item or a key."""
     if isinstance(value, list) and value and rng.random() < 0.7:
         i = rng.randrange(len(value))
         value[i] = plant(rng, value[i], leak)
@@ -165,7 +173,10 @@ def plant(rng: random.Random, value: Any, leak: str) -> Any:
         return value
     if isinstance(value, str):
         cut = rng.randint(0, len(value))
-        return value[:cut] + " " + leak + " " + value[cut:]
+        before, after = rng.choice([(" ", " "), ("", ""), ("\\n", ""), ("-v", ":"), (".", "/")])
+        if "@" in leak and not after:
+            after = ">"  # an address ends where a word can't go on ("x@y.org7" is no address)
+        return value[:cut] + before + leak + after + value[cut:]
     return [value, leak]
 
 
@@ -194,11 +205,23 @@ REDACTOR = Redactor(b"test-key-0123456789abcdef0123456789abcdef")
 
 def test_text_todays_redactor_would_change_is_found_by_kind_never_quoted() -> None:
     token = "ghp_" + "Z9y8" * 9
-    (finding,) = find_unredacted({"spans": [{"output": f"token={token}"}]}, REDACTOR)
-    assert finding.startswith("spans[0].output: would be redacted today (")
+    (finding,) = find_unredacted(seed_of({"output": f"token={token}"}), REDACTOR)
+    assert finding.startswith("runs[0].spans[0].output: would be redacted today (")
     assert token not in finding
+
+
+def test_rules_that_read_a_key_name_run_too() -> None:
+    (finding,) = find_unredacted(seed_of({"input": {"password": "Hunter22!x"}}), REDACTOR)
+    assert finding.startswith("runs[0].spans[0].input: would be redacted today (")
+    assert "Hunter22" not in finding
 
 
 def test_already_redacted_and_clean_text_pass() -> None:
     placeholder = REDACTOR.redact("token ghp_" + "Z9y8" * 9).value
-    assert find_unredacted({"a": placeholder, "b": "labels: ui, milestone 5"}, REDACTOR) == []
+    clean = seed_of({"input": placeholder, "output": "labels: ui, milestone 5"})
+    assert find_unredacted(clean, REDACTOR) == []
+
+
+def seed_of(span: dict[str, Any]) -> dict[str, Any]:
+    run = {"id": "r1", "name": "triage #7", "grades": {"triager.grade": "wrong"}}
+    return {"runs": [{"run": run, "spans": [span], "labels": [{"failure_mode": "extra-label"}]}]}

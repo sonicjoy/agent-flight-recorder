@@ -154,7 +154,7 @@ One function scans every string in a JSON value for home-folder paths (a drive l
 | Risk | Mitigation |
 |---|---|
 | The seed leaks the owner's data | Published fields only (§1); leak check with the owner's denylist at export; CI pattern check; the owner reads the demo session's spans before commit |
-| The demo session is recorded under the home folder or with the owner's git identity | Record it in `C:\afr-demo` with a demo git name and email, a scratch `AFR_HOME` and a scratch store, and export from that store |
+| The demo session is recorded under the home folder, with the owner's git identity, or with the owner's own Claude Code setup (MCP tools that read the store, plugins, memory) | Record it in `C:\afr-demo` with a demo git name and email and a fresh Claude Code profile (docs/ui.md); the export reads only the named runs, so the owner's normal recorder is used (decided in review, 2026-11-30) |
 | Owner-gated steps (recording, reading, Railway) slip the calendar | Dates in the plan; recording on 1 Dec; cut trigger on 4 Dec |
 | Railway redeploys a broken build on every push | Deploys from `main` only, with watch paths; the image is built and checked in CI first |
 | The seed grows too large to load in a browser | 5 MB cap in the export and in CI; the export prints each run's size |

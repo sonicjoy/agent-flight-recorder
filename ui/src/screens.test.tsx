@@ -105,6 +105,32 @@ describe("fixes from review", () => {
     expect(screen.queryByText(/gone/)).toBeNull();
   });
 
+  it("shows a run's source beside its agent", async () => {
+    render(<RunList source={fakeSource([])} />);
+    expect((await screen.findAllByText(/\(otel\)/)).length).toBeGreaterThan(0);
+  });
+
+  it("keys failure modes so the same mode twice renders without a React warning", async () => {
+    const errors: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => errors.push(args);
+    try {
+      const twice = [
+        { failure_mode: "wrong-label", source: "human" },
+        { failure_mode: "wrong-label", source: "human" },
+      ];
+      const source: DataSource = {
+        ...fakeSource([spanRow(0)]),
+        getRun: async () => ({ run: runRow({ failure_modes: twice }), spans: [spanRow(0)] }),
+      };
+      render(<RunView source={source} id="r1" />);
+      expect((await screen.findAllByText("wrong-label")).length).toBe(2);
+    } finally {
+      console.error = original;
+    }
+    expect(errors.filter((e) => String(e).includes("same key"))).toEqual([]);
+  });
+
   it("says when the list stops at its limit", async () => {
     const many: DataSource = { ...fakeSource([]), listRuns: async (limit) => Array.from({ length: limit }, (_, i) => runRow({ id: `r${i}` })) };
     render(<RunList source={many} />);

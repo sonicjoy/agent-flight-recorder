@@ -35,12 +35,13 @@ HOME = re.compile(
     r"""
       [a-z]:(?:\\+|/)users(?:\\+|/)     # C:\Users\, C:\\Users\\ (escaped, any depth), C:/Users/
     | \\+(?:users|home)\\+              # \Users\x with no drive, \\wsl.localhost\...\home\x
-    | (?<![\w.-])(?:/mnt)?/[a-z]/users/  # /c/Users/ (Git Bash), /mnt/c/Users/ (WSL)
-    | (?<![\w.-])/(?:home|users)/        # /home/x, /Users/x; not a URL's /users/ path
+    | /(?:home|users)/                   # /home/x, /Users/x, /c/Users/x, -v/home/x, \n/home/x
     | ~/
     """,
     re.IGNORECASE | re.VERBOSE,
 )
+WEB_URL = re.compile(r"https?://[^\s\"'<>\\]+", re.IGNORECASE)
+"""Removed before the path check: a web address's /users/ or /home/ path is not a folder."""
 EMAIL = next(p.regex for p in PATTERNS if p.name == "email")
 
 ALLOWED_PATHS = re.compile(r"/home/afr/|~/\.afr(?![\w.-])", re.IGNORECASE)
@@ -57,10 +58,10 @@ def _plain(text: str) -> str:
     return INVISIBLE.sub("", unicodedata.normalize("NFKC", unquote(text))).lower()
 
 
-def _words(text: str) -> str:
-    """Letters and digits, every other run of characters one space: "Ada.Lovelace",
-    "ada  lovelace" and "ada%20lovelace" all read "ada lovelace"."""
-    return f" {SEPARATORS.sub(' ', _plain(text)).strip()} "
+def _squashed(text: str) -> str:
+    """Letters and digits only: "Ada.Lovelace", "ada  lovelace", "ada%20lovelace" and
+    "AdaLovelace" all read "adalovelace"."""
+    return SEPARATORS.sub("", _plain(text))
 
 
 def _strings(value: Any) -> Iterator[tuple[str, str]]:
@@ -89,31 +90,38 @@ def find_leaks(value: Any, denylist: Sequence[str] = ()) -> list[str]:
     Findings say where and what, never the matched text, so a failing check can be shown
     in a CI log without repeating the leak.
     """
-    entries = [w for e in denylist if (w := _words(e)).strip()]
+    # Inside words too, so joined forms ("sonicpc", "AdaLovelace") are caught: an entry that
+    # is also part of a public name blocks every run holding that name (docs/ui.md).
+    entries = [s for e in denylist if (s := _squashed(e))]
     findings: list[str] = []
     for where, text in _strings(value):
         place = _place(where)
         plain = _plain(text)
-        if HOME.search(ALLOWED_PATHS.sub(" ", plain)):
+        if HOME.search(ALLOWED_PATHS.sub(" ", WEB_URL.sub(" ", plain))):
             findings.append(f"{place}: home folder")
         if any(m.group() not in ALLOWED_EMAILS for m in EMAIL.finditer(plain)):
             findings.append(f"{place}: email address")
-        words = _words(text)
-        if any(e in words for e in entries):  # whole words: "sonic" never matches "sonicjoy"
+        squashed = _squashed(text)
+        if any(e in squashed for e in entries):
             findings.append(f"{place}: denylist entry")
     return sorted(findings)
 
 
-def find_unredacted(value: Any, redactor: Redactor) -> list[str]:
-    """Where today's redactor would still redact something: a secret that was stored before
-    a pattern for it existed. Names the place and the kinds, never the text."""
+def find_unredacted(seed: dict[str, Any], redactor: Redactor) -> list[str]:
+    """Where today's redactor would still redact something in a seed: a secret stored before
+    a pattern for it existed. Each field is redacted with its name, so rules that look at a
+    key ("password": ...) run too. Names the place and the kinds, never the text."""
+    fields: list[tuple[str, dict[str, Any]]] = []
+    for i, entry in enumerate(seed.get("runs", [])):
+        fields += [(f"runs[{i}].run.{k}", {k: v}) for k, v in entry["run"].items()]
+        for j, span in enumerate(entry["spans"]):
+            fields += [(f"runs[{i}].spans[{j}].{k}", {k: v}) for k, v in span.items()]
+        fields += [(f"runs[{i}].labels[{j}]", label) for j, label in enumerate(entry["labels"])]
     findings: list[str] = []
-    for where, text in _strings(value):
-        counts = redactor.redact(text).counts
+    for place, value in fields:
+        counts = redactor.redact(value).counts
         if counts:
-            findings.append(
-                f"{_place(where)}: would be redacted today ({', '.join(sorted(counts))})"
-            )
+            findings.append(f"{place}: would be redacted today ({', '.join(sorted(counts))})")
     return sorted(findings)
 
 
@@ -152,7 +160,7 @@ def export_entry(session: Session, run: Run, now: datetime) -> dict[str, Any]:
         usage = {k: node.usage[k] for k in PRICING_INPUTS if node.usage.get(k) is not None}
         content = span_content(session, node.id)
         try:
-            json.dumps([content.input, content.output])
+            dumps([content.input, content.output])  # the writer itself: its limit is lower
         except RecursionError:
             raise SeedError(
                 f"run {run.external_id}: span {node.external_id} is nested too deeply to publish"

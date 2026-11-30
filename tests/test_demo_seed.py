@@ -221,6 +221,7 @@ def test_the_committed_seed_still_loads_into_what_it_describes(
     finally:
         engine.dispose()
     assert [comparable(e) for e in again] == [comparable(e) for e in document["runs"]]
+    seed_document(document["runs"], frozen)  # raises if a run is in it twice
     assert len(SEED.read_bytes()) <= MAX_SEED_BYTES
 
 
@@ -322,7 +323,7 @@ def test_a_body_too_deep_to_publish_is_refused(
     from flight_recorder.store.read import SpanContent
 
     deep: Any = "bottom"
-    for _ in range(5000):  # deeper than JSON can carry (the store keeps nearly that)
+    for _ in range(1200):  # the C encoder carries this; the indented writer the seed uses does not
         deep = [deep]
     monkeypatch.setattr(demo, "span_content", lambda _session, _id: SpanContent(deep, None))
     run_id = record(session, "t1")

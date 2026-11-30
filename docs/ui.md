@@ -61,7 +61,10 @@ uv run python scripts/demo_seed.py export --run <id> --run <id> ...
 ```
 
 It needs `demo/.denylist`: your own identifiers, one per line (full name, user names, host
-names, email addresses). The file is git-ignored. CI checks the committed seed against home
+names, email addresses). The file is git-ignored. Entries match however they are written
+(case, spaces, dots, joined to other words: "Ada Lovelace" also catches "AdaLovelace2"), so
+don't list a name that is part of a public one the demo has to show, such as a GitHub handle
+in the repository's name: it would block every run. CI checks the committed seed against home
 folders and email addresses, and checks that it still loads through `record_run` into exactly
 what it describes; a `pricing.yaml` change fails that check until the seed is exported again.
 
@@ -78,14 +81,17 @@ New-Item -ItemType Directory -Force C:\afr-demo; git -C C:\afr-demo init; git -C
 uv run afr hook install --project C:\afr-demo
 ```
 
-Then start Claude Code there with no MCP servers, so the session can't call tools that read
-your own data (the `afr` tools read your store, and their answers would be recorded):
+Then start Claude Code there with a fresh profile: none of your own setup loads, so nothing
+of yours can reach the recording. Your MCP servers would otherwise run (the `afr` tools read
+your store, and their answers would be recorded), and so would your plugins, skills, global
+`CLAUDE.md` and memory. The fresh profile asks you to log in once.
 
 ```powershell
-claude --strict-mcp-config
+$env:CLAUDE_CONFIG_DIR = "C:\afr-demo-profile"; claude --strict-mcp-config
 ```
 
-Give it one small task, exit, and run `uv run afr hook uninstall --project C:\afr-demo`.
+Give it one small task, exit, close that terminal (the variable goes with it), and run
+`uv run afr hook uninstall --project C:\afr-demo`.
 Before exporting, read the session's spans for anything from outside `C:\afr-demo`: other
 folders or repositories, your own notes or memory files, tool output that quotes other
 sessions. The leak check catches paths, emails and your listed identifiers; it can't judge
