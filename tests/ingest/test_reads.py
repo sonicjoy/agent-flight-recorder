@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from flight_recorder.ingest.app import create_app
 from flight_recorder.ingest.auth import ApiKeys
 from flight_recorder.ingest.reads import shown
-from flight_recorder.payloads import TOO_DEEP
+from flight_recorder.payloads import SEND_DEPTH, TOO_DEEP
 from flight_recorder.redact import Redactor
 from flight_recorder.store.db import upgrade
 from flight_recorder.store.labels import add_label
@@ -229,9 +229,10 @@ def first_span_of(engine: Engine, run_id: uuid.UUID) -> uuid.UUID:
     return found
 
 
-def test_a_value_too_deep_for_json_is_named_not_sent() -> None:
+def test_a_value_too_deep_to_send_is_named_not_sent() -> None:
     deep: Any = "bottom"
-    for _ in range(5000):  # deeper than any recursion limit
+    for _ in range(SEND_DEPTH):
         deep = [deep]
-    assert shown(deep) == TOO_DEEP
+    assert shown(deep) == deep  # at the limit: sent as it is
+    assert shown([deep]) == TOO_DEEP  # one past it, on every platform
     assert shown({"a": [1]}) == {"a": [1]}

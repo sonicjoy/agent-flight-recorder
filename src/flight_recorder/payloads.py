@@ -6,7 +6,7 @@ plain text. Pure, so the label screen (cli/story.py) and search's summaries
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any, cast
 
 VALUE_CHARS = 400  # room for a rationale
@@ -15,6 +15,26 @@ ANSWER_CHARS = 400
 PLAIN_DEPTH = 20
 TOO_DEEP = "(nested too deeply to show)"
 """Shown in place of a recorded value too deeply nested to walk or send as JSON."""
+SEND_DEPTH = 200
+"""The most lists and dicts a value may nest and still be sent or published. A fixed count,
+because where `json` or the redactor runs out of stack differs by OS and Python version."""
+
+
+def too_deep(value: Any, limit: int = SEND_DEPTH) -> bool:
+    """Whether `value` nests more than `limit` lists and dicts, counted without recursion."""
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict | list | tuple):
+            if depth == limit:
+                return True
+            children: Iterable[Any] = (
+                cast("dict[Any, Any]", item).values()
+                if isinstance(item, dict)
+                else cast("Iterable[Any]", item)
+            )
+            stack.extend((child, depth + 1) for child in children)
+    return False
 
 
 def cut(value: str, width: int) -> str:

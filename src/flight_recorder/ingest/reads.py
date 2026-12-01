@@ -10,7 +10,6 @@ gives up at about 100 levels of nesting, and the store keeps recorded values far
 
 from __future__ import annotations
 
-import json
 import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -21,7 +20,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from flight_recorder.payloads import TOO_DEEP
+from flight_recorder.payloads import TOO_DEEP, too_deep
 from flight_recorder.store.db import readonly_session
 from flight_recorder.store.labels import labels_of
 from flight_recorder.store.models import Label, Run
@@ -40,13 +39,9 @@ def _labels(session: Session, run_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[
 
 
 def shown(value: Any) -> Any:
-    """A recorded value as it can be sent: one nested too deeply for JSON is named instead
+    """A recorded value as it can be sent: one nested past `SEND_DEPTH` is named instead
     (ingest stores values up to the redactor's own depth), as the MCP tools do."""
-    try:
-        json.dumps(value)
-    except RecursionError:
-        return TOO_DEEP
-    return value
+    return TOO_DEEP if too_deep(value) else value
 
 
 def _answer(document: dict[str, Any]) -> JSONResponse:

@@ -22,6 +22,7 @@ from urllib.parse import unquote
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from flight_recorder.payloads import too_deep
 from flight_recorder.redact import Redactor
 from flight_recorder.redact.patterns import PATTERNS
 from flight_recorder.safe_text import map_strings
@@ -214,13 +215,10 @@ def export_entry(session: Session, run: Run, now: datetime) -> dict[str, Any]:
         node = nodes[row["id"]]
         usage = {k: node.usage[k] for k in PRICING_INPUTS if node.usage.get(k) is not None}
         content = span_content(session, node.id)
-        try:
-            # the writer itself, at the depth the document holds a span's body
-            dumps({"runs": [{"spans": [{"input": content.input, "output": content.output}]}]})
-        except SeedError:
+        if too_deep(content.input) or too_deep(content.output):
             raise SeedError(
                 f"run {run.external_id}: span {node.external_id} is nested too deeply to publish"
-            ) from None
+            )
         cost = span_cost(
             SpanIn(
                 external_id=node.external_id,

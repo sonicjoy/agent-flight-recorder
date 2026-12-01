@@ -25,6 +25,7 @@ from flight_recorder.demo import (
     load_seed,
     seed_document,
 )
+from flight_recorder.payloads import SEND_DEPTH
 from flight_recorder.redact import Redactor
 from flight_recorder.store.db import upgrade
 from flight_recorder.store.labels import add_label
@@ -330,7 +331,7 @@ def test_a_body_too_deep_to_publish_is_refused(
     from flight_recorder.store.read import SpanContent
 
     deep: Any = "bottom"
-    for _ in range(1200):  # the C encoder carries this; the indented writer the seed uses does not
+    for _ in range(SEND_DEPTH + 1):  # one past the limit
         deep = [deep]
     monkeypatch.setattr(demo, "span_content", lambda _session, _id: SpanContent(deep, None))
     run_id = record(session, "t1")
@@ -345,7 +346,7 @@ def test_export_names_the_run_too_deep_to_publish(
     from flight_recorder.store.read import SpanContent
 
     deep: Any = "bottom"
-    for _ in range(1200):
+    for _ in range(SEND_DEPTH + 1):
         deep = [deep]
     monkeypatch.setattr(demo, "span_content", lambda _session, _id: SpanContent(deep, None))
     (tmp_path / "demo" / ".denylist").write_text("Ada Lovelace\n", encoding="utf-8")
@@ -389,9 +390,29 @@ def test_export_writes_the_exporters_home_as_a_placeholder(
     assert written["input"] == {"cwd": "<home>/repo"}
 
 
-def test_dumps_names_a_value_too_deep_to_write() -> None:
-    deep: Any = "bottom"
-    for _ in range(1200):
-        deep = [deep]
+def test_dumps_names_a_value_its_encoder_cannot_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The backstop under `export_entry`'s depth check: whatever depth this machine's
+    encoder gives up at, the writer refuses by name instead of a traceback."""
+    import flight_recorder.demo as demo
+
+    def overflow(*_args: Any, **_kwargs: Any) -> str:
+        raise RecursionError
+
+    monkeypatch.setattr(demo.json, "dumps", overflow)
     with pytest.raises(SeedError, match="nested too deeply"):
-        dumps({"runs": [deep]})
+        dumps({"runs": []})
+
+
+def test_a_body_at_the_depth_limit_is_published(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import flight_recorder.demo as demo
+    from flight_recorder.store.read import SpanContent
+
+    deep: Any = "bottom"
+    for _ in range(SEND_DEPTH):
+        deep = {"a": deep}
+    monkeypatch.setattr(demo, "span_content", lambda _session, _id: SpanContent(deep, None))
+    run_id = record(session, "t1")
+    entry = export_entry(session, run_of(session, run_id), NOW)
+    assert entry["spans"][0]["input"] == deep
