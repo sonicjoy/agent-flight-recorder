@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Annotated, Any, cast
 
 from fastapi import FastAPI, Header, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy import Engine
@@ -37,6 +38,7 @@ from flight_recorder.ingest import otlp
 from flight_recorder.ingest.auth import ApiKeys
 from flight_recorder.ingest.claude_code import EventError, apply_event, items_over_limit
 from flight_recorder.ingest.mapping import MappingError, map_trace, traces
+from flight_recorder.ingest.reads import read_router
 from flight_recorder.redact import Redactor
 from flight_recorder.store.db import session_scope
 from flight_recorder.store.write import record_run
@@ -289,4 +291,34 @@ def create_app(
                 return JSONResponse({"error": "body too large"}, status_code=413)
         return await run_in_threadpool(_ingest_claude_code, engine, redactor, bytes(body))
 
+    if auth is None:  # with keys (Cloud Run) no ingest key may read recorded content (#29)
+        _mount_reads(app, engine)
     return app
+
+
+def _mount_reads(app: FastAPI, engine: Engine) -> None:
+    """The replay UI's read routes, a 400 naming the field for a malformed id or limit, and
+    a 503 when the database can't answer right now."""
+    app.include_router(read_router(engine))
+
+    async def bad_request(_: Request, error: Exception) -> Response:
+        assert isinstance(error, RequestValidationError)
+        where = [
+            f"{'.'.join(str(p) for p in e.get('loc', ())[1:])}: {e.get('msg', 'invalid')}"
+            for e in error.errors()
+        ]
+        return JSONResponse({"error": "; ".join(where)}, status_code=400)
+
+    async def unavailable(_: Request, error: Exception) -> Response:
+        if _database_unavailable(error):
+            return _retry_later(f"database unavailable ({type(error).__name__}); retry later")
+        log.error(
+            "unexpected %s reading runs (SQLSTATE %s)",
+            type(error).__name__,
+            _sqlstate(error) or "none",
+        )
+        return JSONResponse({"error": "unexpected error; see the recorder's log"}, status_code=500)
+
+    app.add_exception_handler(RequestValidationError, bad_request)
+    app.add_exception_handler(DBAPIError, unavailable)
+    app.add_exception_handler(PoolTimeout, unavailable)

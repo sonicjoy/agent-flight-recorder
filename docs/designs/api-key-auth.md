@@ -153,7 +153,7 @@ A key is `afr_` followed by `secrets.token_urlsafe(32)` (43 characters). `docs/i
     - `max-instances` 1 or 2, to cap spend.
     - A smoke test runs the key check both ways: no key gets 401, and the hook's API key gets 200.
 - **#24**: an MCP server over stdio that reads the database needs no key. One mounted in this app over HTTP is covered by the middleware.
-- **#29**: opening any read route to visitors is an explicit change to the open-route list.
+- **#29**: opening any read route to visitors is an explicit change to the open-route list. Decided in [the replay UI design](replay-ui.md): no open path is added; the read routes are mounted only when the app runs without keys, so they never exist on Cloud Run, and `AFR_INSECURE_NO_AUTH` now also exposes run reads on its loopback port.
 
 ## Risks and Mitigations
 

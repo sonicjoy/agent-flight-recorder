@@ -20,7 +20,7 @@ from typing import Any, NamedTuple, cast
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from flight_recorder.payloads import recorded_text, value_text
+from flight_recorder.payloads import TOO_DEEP, recorded_text, value_text
 from flight_recorder.safe_text import safe
 from flight_recorder.search.embedder import Embedder
 from flight_recorder.search.index import has_vectors, pending_runs
@@ -69,7 +69,6 @@ PATH_NAMES = 6
 NOTE_CHARS = 500
 VALUE_CHARS = OUTPUT_CHARS  # a decision or right-answer value
 MAX_MATCHES = 5  # runs listed when a reference is ambiguous
-TOO_DEEP = "(nested too deeply to show)"
 MAX_RESULT_CHARS = 20_000
 """A whole result as the SDK sends it as text (JSON, indented by 2): far below Claude Code's
 default limit on MCP output (25,000 tokens), so Claude Code never cuts a result silently."""

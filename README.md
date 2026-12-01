@@ -29,7 +29,7 @@ To run the API yourself instead (`uv run afr serve`, same port), start Postgres 
 
 Any OpenTelemetry-instrumented agent can send traces to `afr serve`: set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`. See [docs/ingest.md](docs/ingest.md).
 
-To look at what was recorded: `uv run afr runs list`, `uv run afr runs show last` and `uv run afr replay last`. See [docs/cli.md](docs/cli.md).
+To look at what was recorded: `uv run afr runs list`, `uv run afr runs show last` and `uv run afr replay last`. See [docs/cli.md](docs/cli.md). In a browser: `docker compose up -d --build`, then <http://127.0.0.1:8080>. See [docs/ui.md](docs/ui.md).
 
 To search runs by meaning and exact words: `uv run afr embed`, then `uv run afr search "tool timed out"`. See [docs/search.md](docs/search.md).
 

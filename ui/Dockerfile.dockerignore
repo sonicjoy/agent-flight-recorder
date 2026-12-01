@@ -1,0 +1,12 @@
+# An allowlist for ui/Dockerfile (BuildKit reads this file in place of the root .dockerignore):
+# the app's source, the demo seed and the Caddyfiles, nothing else from the repo.
+*
+!ui/
+!demo/README.md
+!demo/seed.json
+!deploy/Caddyfile.compose
+!deploy/Caddyfile.demo
+ui/node_modules/
+ui/dist/
+**/.env
+**/.env.*

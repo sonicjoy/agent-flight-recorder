@@ -1,0 +1,26 @@
+# The replay UI in docker compose (#29, docs/designs/replay-ui.md §6): the built app, and the
+# read API passed through to the api container. Two exclusive handle blocks, so the page
+# fallback never answers for an API path. reverse_proxy keeps the browser's Host header
+# (127.0.0.1:8080), which is what the API's loopback check reads.
+{
+	admin off
+	auto_https off
+}
+
+:{$PORT:8080} {
+	header {
+		Content-Security-Policy "default-src 'self'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	handle /v1/* {
+		reverse_proxy {$API_UPSTREAM:api:4318}
+	}
+	handle {
+		root * /srv
+		@page not path_regexp \.[A-Za-z0-9]+$
+		rewrite @page /index.html
+		file_server
+	}
+}

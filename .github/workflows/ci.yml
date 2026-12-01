@@ -67,6 +67,40 @@ jobs:
           uv run afr eval grade --suite smoke
           uv run afr eval run --suite analyst
 
+  ui:
+    name: Replay UI (type-check, tests, images)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ui
+        run: npm ci --no-audit --no-fund
+
+      - name: Type-check
+        working-directory: ui
+        run: npx tsc --noEmit
+
+      - name: Vitest
+        working-directory: ui
+        run: npx vitest run
+
+      - name: Image, compose mode (the app and the API proxy)
+        run: |
+          docker build -f ui/Dockerfile --build-arg VITE_DATA=api --build-arg CADDYFILE=compose -t afr-ui:compose .
+          bash scripts/check_ui_image.sh compose afr-ui:compose
+
+      - name: Image, demo mode (the app and the seed, as Railway builds it)
+        run: |
+          docker build -f ui/Dockerfile --build-arg VITE_DATA=snapshot --build-arg CADDYFILE=demo -t afr-ui:demo .
+          bash scripts/check_ui_image.sh demo afr-ui:demo
+
   migrations:
     name: Merged migrations unchanged
     if: github.event_name == 'pull_request'
