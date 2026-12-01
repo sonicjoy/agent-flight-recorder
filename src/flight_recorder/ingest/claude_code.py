@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -46,6 +47,7 @@ AGENT = "claude-code"
 ROOT = "session"
 OWN_TOOLS = f"mcp__{MCP_SERVER}__"  # this project's MCP tools, as Claude Code names them
 NAME_CHARS = 80
+HARNESS_TAG = re.compile(r"<[a-z0-9]+(?:-[a-z0-9]+)+[\s/>]")  # <agent-message from="...">
 TURN_ENDS = ("Stop", "StopFailure", "SubagentStop", "SessionEnd")  # they carry items
 
 
@@ -326,6 +328,38 @@ def _ended_turns(
             )
         )
     return ended
+
+
+def _name(prompt: Any) -> str | None:
+    """A run name from a prompt: its first line. None for a blank prompt, or one Claude Code
+    delivers itself as a prompt, which starts with a hyphenated tag (a subagent's
+    `<agent-message from="...">`, a background task's `<task-notification>`)."""
+    text = prompt.strip() if isinstance(prompt, str) else ""
+    if not text or HARNESS_TAG.match(text):
+        return None
+    return text.splitlines()[0][:NAME_CHARS]
+
+
+def _first_name(session: Session, session_id: str, at: datetime, prompt: str) -> str | None:
+    """The run's name: from the earliest prompt that can name it, among the turns stored
+    before this one and this prompt. Prompts' events can arrive late and in any order, so
+    an earlier prompt arriving later renames the run."""
+    earlier = (
+        select(Span.input)
+        .join(Run, Run.id == Span.run_id)
+        .where(
+            Run.source == SOURCE,
+            Run.external_id == session_id,
+            Span.external_id.startswith("turn:"),
+            Span.started_at < at,
+        )
+        .order_by(Span.started_at)
+        .execution_options(yield_per=16)
+    )
+    for stored_prompt in session.scalars(earlier):
+        if found := _name(stored_prompt):
+            return found
+    return _name(prompt)
 
 
 def _session_attributes(hook: Mapping[str, Any]) -> dict[str, Any]:
@@ -668,11 +702,8 @@ def apply_event(session: Session, redactor: Redactor, event: Mapping[str, Any]) 
         first = _time(stored_root.attributes.get("first_prompt_at")) if stored_root else None
         if prompt and (first is None or at < first):  # the session's first prompt
             root |= {"input": prompt, "attributes": {"first_prompt_at": at.isoformat()}}
-        named = session.scalar(
-            select(Run.name).where(Run.source == SOURCE, Run.external_id == session_id)
-        )
-        if not named and prompt.strip():
-            run["name"] = prompt.strip().splitlines()[0][:NAME_CHARS]
+        if run_name := _first_name(session, session_id, at, prompt):
+            run["name"] = run_name
     elif name == "PreToolUse":
         spans.append(merge(**tool, started_at=at))
     elif name in ("PostToolUse", "PostToolUseFailure"):

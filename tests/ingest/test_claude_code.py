@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator
+import itertools
+from collections.abc import Callable, Generator, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -264,6 +265,69 @@ def test_a_later_prompt_does_not_rename_the_session(client: TestClient, store: E
     [run], spans = stored(store)
     assert run.name == "first task"
     assert {"turn:p1", "turn:p2"} <= set(spans)
+
+
+# Prompts Claude Code delivers itself, as UserPromptSubmit: a subagent's hand-back, a
+# background task's result. They start with a hyphenated tag; a person's prompt rarely does.
+HARNESS_PROMPTS = [
+    '<agent-message from="a9c10db8c545ef8db">\n[Subagent hand-back] done',
+    "<task-notification>\n<task-id>b1</task-id>\n</task-notification>",
+    "  \n<local-command-stdout>ok</local-command-stdout>",
+]
+
+
+def name_after(
+    client: TestClient, store: Engine, prompts: Sequence[tuple[float, str]]
+) -> str | None:
+    """Each prompt posted on its own, in the order given (a batch is sorted by time)."""
+    for i, (at, prompt) in enumerate(prompts):
+        event = ev("UserPromptSubmit", at, prompt_id=f"p{i}", prompt=prompt)
+        assert client.post(URL, json={"events": [event]}).json()["accepted"] == 1
+    [run], _ = stored(store)
+    return run.name
+
+
+@pytest.mark.parametrize("injected", HARNESS_PROMPTS)
+def test_a_harness_prompt_never_names_the_session(
+    client: TestClient, store: Engine, injected: str
+) -> None:
+    assert name_after(client, store, [(1, injected), (5, "fix the bug\nin a.py")]) == "fix the bug"
+
+
+def test_a_session_with_only_harness_prompts_stays_unnamed(
+    client: TestClient, store: Engine
+) -> None:
+    assert name_after(client, store, [(1, HARNESS_PROMPTS[0]), (2, "   ")]) is None
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    ["<b>bold</b> the title", "fix the <task-notification> parser", "<3 thanks, now add tests"],
+)
+def test_a_prompt_that_only_contains_or_starts_like_a_tag_still_names(
+    client: TestClient, store: Engine, prompt: str
+) -> None:
+    assert name_after(client, store, [(1, prompt), (5, "second task")]) == prompt
+
+
+def test_an_earlier_prompt_arriving_late_renames_the_session(
+    client: TestClient, store: Engine
+) -> None:
+    """Run 2cf92a15's case: the first prompt's event arrived after a hand-back's."""
+    late = [(20, HARNESS_PROMPTS[0]), (30, "add the tests"), (1, "Write fizzbuzz.py\nthen test")]
+
+    assert name_after(client, store, late) == "Write fizzbuzz.py"
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(range(4))))
+def test_the_name_is_the_earliest_real_prompt_whatever_the_arrival_order(
+    client: TestClient, store: Engine, order: tuple[int, ...]
+) -> None:
+    """Every arrival order of the same four prompts gives the same name: the first line
+    of the earliest prompt (by when it was sent) that isn't a harness tag."""
+    prompts = [(1, HARNESS_PROMPTS[1]), (2, "first real\nmore"), (3, HARNESS_PROMPTS[0]), (4, "x")]
+
+    assert name_after(client, store, [prompts[i] for i in order]) == "first real"
 
 
 def test_secrets_never_reach_the_database_even_if_the_hook_missed_them(
