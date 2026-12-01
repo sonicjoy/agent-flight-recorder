@@ -62,7 +62,7 @@ The trace is meant to tell the whole story of a session: what you asked, what Cl
 | Run field | From |
 |---|---|
 | `source`, `external_id`, `agent` | `claude_code`, the session id, `claude-code` |
-| `name` | The first line of your first prompt (80 characters). Messages Claude Code delivers as prompts, which start with a hyphenated tag such as `<agent-message from="...">` or `<task-notification>`, are skipped; a first prompt whose event arrives late renames the run |
+| `name` | The first line of your first prompt (80 characters). Prompts that start with a hyphenated tag are skipped, as messages Claude Code delivers as prompts do (`<agent-message from="...">`, `<task-notification>`), and so is a prompt of yours that starts with one (`<my-button> is broken`); a first prompt whose event arrives late renames the run |
 | `attributes` | `claude_code.cwd`, `claude_code.permission_mode`, `claude_code.source` (startup, resume...), `claude_code.reason` (why it ended) |
 | `status`, `ended_at` | Set by SessionEnd |
 

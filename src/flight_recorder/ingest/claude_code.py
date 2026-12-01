@@ -356,9 +356,13 @@ def _first_name(session: Session, session_id: str, at: datetime, prompt: str) ->
         .order_by(Span.started_at)
         .execution_options(yield_per=16)
     )
-    for stored_prompt in session.scalars(earlier):
-        if found := _name(stored_prompt):
-            return found
+    rows = session.scalars(earlier)
+    try:
+        for stored_prompt in rows:
+            if found := _name(stored_prompt):
+                return found
+    finally:
+        rows.close()  # it streams: don't leave it open while the run is written
     return _name(prompt)
 
 

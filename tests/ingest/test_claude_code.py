@@ -310,6 +310,26 @@ def test_a_prompt_that_only_contains_or_starts_like_a_tag_still_names(
     assert name_after(client, store, [(1, prompt), (5, "second task")]) == prompt
 
 
+def test_the_earliest_of_several_earlier_prompts_names_the_session(
+    client: TestClient, store: Engine
+) -> None:
+    in_order = [(1, "first task"), (2, "second task"), (3, "third task")]
+
+    assert name_after(client, store, in_order) == "first task"
+
+
+def test_only_prompts_name_the_session_not_other_spans_inputs(
+    client: TestClient, store: Engine
+) -> None:
+    """A slash command's span, stored just before its prompt, has its arguments as input."""
+    expansion = ev(
+        "UserPromptExpansion", 1, prompt_id="p0", command_name="/review", command_args="the parser"
+    )
+    client.post(URL, json={"events": [expansion]})
+
+    assert name_after(client, store, [(2, "/review the parser")]) == "/review the parser"
+
+
 def test_an_earlier_prompt_arriving_late_renames_the_session(
     client: TestClient, store: Engine
 ) -> None:
