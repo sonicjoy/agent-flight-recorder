@@ -9,7 +9,7 @@ from collections.abc import Callable, Generator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -398,7 +398,7 @@ def test_dumps_names_a_value_its_encoder_cannot_write(monkeypatch: pytest.Monkey
     def overflow(*_args: Any, **_kwargs: Any) -> str:
         raise RecursionError
 
-    monkeypatch.setattr(demo.json, "dumps", overflow)
+    monkeypatch.setattr(demo, "json", SimpleNamespace(dumps=overflow))
     with pytest.raises(SeedError, match="nested too deeply"):
         dumps({"runs": []})
 
@@ -416,3 +416,19 @@ def test_a_body_at_the_depth_limit_is_published(
     run_id = record(session, "t1")
     entry = export_entry(session, run_of(session, run_id), NOW)
     assert entry["spans"][0]["input"] == deep
+    # every later step of the export, at the depth it allows (the redactor uses two
+    # frames per dict level, so this is the shape nearest the recursion limit)
+    seed = demo.without_home(seed_document([entry], NOW), r"C:\Users\Ada")
+    assert demo.find_unredacted(seed, REDACTOR) == []
+    assert json.loads(dumps(seed))["runs"][0]["spans"][0]["input"] == deep
+
+
+def test_a_grade_too_deep_to_publish_is_refused(session: Session) -> None:
+    deep: Any = "right"
+    for _ in range(SEND_DEPTH + 1):
+        deep = {"a": deep}
+    run = run_of(session, record(session, "t1"))
+    run.attributes = {**run.attributes, "triage.grade": deep}
+    session.flush()
+    with pytest.raises(SeedError, match="run t1: a grade is nested too deeply"):
+        export_entry(session, run, NOW)

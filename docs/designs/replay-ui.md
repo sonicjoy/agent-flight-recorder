@@ -96,7 +96,7 @@ One module owns what may leave the store. Its builders return JSON-ready dicts (
     *   `grades`: a dict of the run attributes whose key is `<prefix>.grade` or `<prefix>.grade.<field>`. No other attribute.
     *   `failure_modes`: a sorted list of `{"failure_mode", "source"}`, one per label. Never `author` or `note`.
 *   **Span row:** `id`, `parent_id`, `depth`, `kind`, `name`, `model`, `status`, `error`, `started_at`, `ended_at`, `offset_ms` (from the run's earliest span start), `duration_ms` (null while open), `input_tokens`, `output_tokens`, `cost_usd`, `unpriced` (the run's rule applied to this span, so a tool or agent span with no tokens is not unpriced). No `attributes` or `usage`.
-*   **Span body:** `input` and `output` as stored (redacted at ingest).
+*   **Span body:** `input` and `output` as stored (redacted at ingest); a value nested more than 200 lists and dicts deep (`SEND_DEPTH`, counted the same on every platform) is sent as `(nested too deeply to show)`, and the seed export refuses it, naming the run and span (amended 2026-12-01 after #86's Linux CI).
 
 Spans go out as a flat list in tree order: roots sorted by start time then external id (as `span_tree` sorts them), each followed by its `walk()`. Nothing is nested, so a deep tree can't hit a recursion limit in Python's `json` or in React. Agent spans' tokens already include their children's; the UI shows each row's own value and never sums.
 

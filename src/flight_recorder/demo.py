@@ -246,9 +246,12 @@ def export_entry(session: Session, run: Run, now: datetime) -> dict[str, Any]:
     by_span = {node.id: node.external_id for node in nodes.values()}
     labels = [la for la in labels_of(session, run.id) if la.source == HUMAN]
     (summary,) = summaries_of(session, [run], now)
+    row = run_row(summary, labels)
+    if any(too_deep(grade) for grade in row["grades"].values()):
+        raise SeedError(f"run {run.external_id}: a grade is nested too deeply to publish")
     priced = [Decimal(s["cost_usd"]) for s in spans if s["cost_usd"] is not None]
     return {
-        "run": run_row(summary, labels)
+        "run": row
         | {
             "cost_usd": money(sum(priced, Decimal(0))) if priced else None,
             "unpriced": any(s["unpriced"] for s in spans),

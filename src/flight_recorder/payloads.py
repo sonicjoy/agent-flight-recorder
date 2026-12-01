@@ -22,18 +22,20 @@ because where `json` or the redactor runs out of stack differs by OS and Python 
 
 def too_deep(value: Any, limit: int = SEND_DEPTH) -> bool:
     """Whether `value` nests more than `limit` lists and dicts, counted without recursion."""
-    stack: list[tuple[Any, int]] = [(value, 0)]
+    nested = (dict, list, tuple)
+    stack: list[tuple[Any, int]] = [(value, 0)] if isinstance(value, nested) else []
     while stack:
         item, depth = stack.pop()
-        if isinstance(item, dict | list | tuple):
-            if depth == limit:
-                return True
-            children: Iterable[Any] = (
-                cast("dict[Any, Any]", item).values()
-                if isinstance(item, dict)
-                else cast("Iterable[Any]", item)
-            )
-            stack.extend((child, depth + 1) for child in children)
+        if depth == limit:
+            return True
+        children: Iterable[Any] = (
+            cast("dict[Any, Any]", item).values()
+            if isinstance(item, dict)
+            else cast("Iterable[Any]", item)
+        )
+        for child in children:
+            if isinstance(child, nested):
+                stack.append((cast("Any", child), depth + 1))
     return False
 
 

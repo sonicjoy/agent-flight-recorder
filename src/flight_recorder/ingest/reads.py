@@ -40,7 +40,8 @@ def _labels(session: Session, run_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[
 
 def shown(value: Any) -> Any:
     """A recorded value as it can be sent: one nested past `SEND_DEPTH` is named instead
-    (ingest stores values up to the redactor's own depth), as the MCP tools do."""
+    (ingest stores values up to the redactor's own depth). The seed export refuses the
+    same values, so the API and the demo agree on every platform."""
     return TOO_DEEP if too_deep(value) else value
 
 
