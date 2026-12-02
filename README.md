@@ -4,6 +4,8 @@ An open-source tool that records every AI agent run, replays it as a timeline, f
 
 > Status: early development.
 
+**[Live demo](https://replay-ui-production.up.railway.app/)**: the replay UI with recorded runs of an issue-triage agent and one Claude Code session, redacted when recorded. It is a static snapshot, with no API or database behind it.
+
 ## What it does
 
 - **Record**: capture runs from Claude Code hooks and OpenTelemetry traces through a FastAPI ingest API, with secrets and PII redacted before storage.
