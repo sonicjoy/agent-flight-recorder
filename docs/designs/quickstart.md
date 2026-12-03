@@ -99,7 +99,7 @@ The owner narrowed [#30](https://github.com/sonicjoy/agent-flight-recorder/issue
 
 ## Open Questions
 
-*   **Is the cold start under five minutes on a GitHub runner?** Unknown until the CI job runs. If it is over 300 s, the implementer stops and brings it to the owner before writing the README line. Each fallback changes a never-cut promise: either reword the done-when, or build a slimmer image.
+*   **Is the cold start under five minutes on a GitHub runner?** Answered 2026-12-03: about 69 s on ubuntu-latest, 4 cores (pull 4 s, `up --build` 57 s, seed 8 s, UI serving under 1 s; from the log timestamps of PR #90's first CI run). The README states it.
 
 ## Technical Plan
 
@@ -127,7 +127,8 @@ A new top-level command, `afr seed PATH`. `PATH` is required, so the command nev
     | Larger than `MAX_SEED_BYTES` (checked before parsing) | `error: <path> is over <n> MB` |
     | Not UTF-8, or not JSON | `error: <path> is not a JSON seed file` |
     | A `schema_version` other than `SEED_VERSION` | `error: seed schema_version <v>, expected <SEED_VERSION>` (the existing `SeedError` text) |
-    | No runs | `error: <path> holds no runs` |
+    | No runs (missing, empty, or not a list) | `error: <path> holds no runs` |
+    | A lone-surrogate escape anywhere (valid JSON, not valid Unicode) | `error: <path> holds text that isn't valid Unicode` |
     | Two runs with the same `(source, external_id)`, or a run missing either | `error: seed entry <n> has a duplicate or missing key` |
 
     No message echoes seed content.
@@ -148,7 +149,8 @@ A new top-level command, `afr seed PATH`. `PATH` is required, so the command nev
         *   Any database error after the store is opened, from the state check to the commit, is sorted by cause. A dropped connection (SQLAlchemy marks it `connection_invalidated`) prints the existing "can't reach the store" message and exits 2. Anything else the database refused (a NUL byte, a key too long for its index) prints `error: the store refused seed entry <n> (<exception type>)`, or `the seed` outside an entry, and exits 1.
         *   A redaction key file that can't be read or created exits 2 with its exception type only.
         *   No message prints the text of an exception raised by the parser, the database or the key file's decoding: it can quote the seed (a database error lists the row's values) or the key. afr's own messages (`RedactionKeyError`, `SeedError`) name no seed value and are printed.
-        *   Other errors propagate. Known ones, left for a follow-up: a JSON integer over 4,300 digits and a lone-surrogate escape give a traceback with exit 1, quoting no seed value.
+        *   The "store refused" message names psycopg's own error class (`ProgramLimitExceeded`, `QueryCanceled`), so a seed fault and a store-side one read differently. A key file the OS can't read names its path.
+        *   Other errors propagate. Step 2's file checks also refuse a JSON integer past Python's 4,300-digit limit ("is not a JSON seed file") and a lone-surrogate escape (`<path> holds text that isn't valid Unicode`), which no UTF-8 store or terminal can take.
 5.  **Print the outcome.** Loaded and already loaded print the same counts:
     *   `Loaded 18 runs (17 issue-triager, 1 claude-code) from /seed/seed.json. Open http://127.0.0.1:8080`
     *   `The seed is already loaded: 18 runs (17 issue-triager, 1 claude-code). Open http://127.0.0.1:8080`
@@ -210,7 +212,7 @@ The script:
 4.  **Runs the commands** `docker compose up -d --build`, then `docker compose run --rm --build seed`. Each phase is timed.
 5.  **Waits for the UI.** It polls `http://127.0.0.1:8080/v1/runs?limit=<n>` every 2 s, up to 120 s, until the response holds n runs. The request goes through Caddy, as a browser's would. n is read from the file with `jq '.runs | length' demo/seed.json`; the script never hard-codes 18. It then checks that `/` returns 200.
 6.  **Runs the seed again.** It must exit 0 and print "already loaded".
-7.  **Writes the times** for each phase (pull, build and start, seed, wait) and the total to the job summary, with the runner's core count (`nproc`).
+7.  **Writes the times** for each phase (pull, build and start, seed, wait) and the total to the job summary and the log, with the runner's core count (`nproc`).
 8.  **Cleans up.** On any failure, a trap prints `docker compose ps` and `docker compose logs`. The script always finishes with `docker compose down -v`.
 
 The job fails when the quickstart breaks, not when it is slow. Runner speed varies, so a time limit would fail PRs for reasons unrelated to their change.

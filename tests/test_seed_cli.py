@@ -220,8 +220,18 @@ def planted(seed: dict[str, Any]) -> dict[str, Any]:
          "error: seed entry 4 has a duplicate or missing key"),
         (b'{"runs": ' + b"[" * 100_000 + PLANTED.encode() + b"]" * 100_000 + b"}",
          "is not a JSON seed file"),
+        # past Python's 4,300-digit limit for reading an integer
+        (b'{"runs": [' + b"9" * 5_000 + b'], "note": "' + PLANTED.encode() + b'"}',
+         "is not a JSON seed file"),
+        (json.dumps({"schema_version": 1, "runs": "x", "note": PLANTED}).encode(),
+         "seed.json holds no runs"),
+        # valid JSON, but no UTF-8 text can hold a lone surrogate (in a key the store can't
+        # take it; in an agent name printing fails): the whole file is checked, any field
+        (json.dumps(planted({**small_seed(), "note": "\ud800"})).encode(),
+         "seed.json holds text that isn't valid Unicode"),
     ],
-    ids=["missing", "not utf-8", "not json", "schema", "no runs", "duplicate", "too deep"],
+    ids=["missing", "not utf-8", "not json", "schema", "no runs", "duplicate", "too deep",
+         "huge number", "runs not a list", "lone surrogate"],
 )  # fmt: skip
 def test_a_bad_seed_file_is_named_without_its_content(
     seed_cli: Callable[..., Any],
@@ -318,7 +328,11 @@ def test_losing_the_store_rolls_back_and_exits_2(
     ("break_entry", "message"),
     [
         (lambda run: run["run"].update(name=PLANTED + "\x00"), "seed entry 3 (DataError)"),
-        (lambda run: run["run"].update(external_id=PLANTED + noise(8000)), "seed entry 3 ("),
+        # psycopg's own class: tells a seed fault from a store-side one (QueryCanceled, DiskFull)
+        (
+            lambda run: run["run"].update(external_id=PLANTED + noise(8000)),
+            "seed entry 3 (ProgramLimitExceeded)",
+        ),
         # read by the store check, before any entry is loaded
         (lambda run: run["run"].update(external_id=PLANTED + "\x00"), "the seed (DataError)"),
     ],
@@ -396,6 +410,7 @@ def test_a_home_folder_it_cannot_use_exits_2(
     result = seed_cli(write(tmp_path, small_seed()))
     assert result.exit_code == 2
     assert "error: can't read or create the redaction key" in result.stderr
+    assert str(home) in result.stderr  # where to look
     assert snapshot(engine) == ([], [])
 
 

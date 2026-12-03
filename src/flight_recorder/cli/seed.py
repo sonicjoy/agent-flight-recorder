@@ -39,8 +39,9 @@ def _read(path: Path) -> dict[str, Any]:
     if path.stat().st_size > demo.MAX_SEED_BYTES:
         _fail(f"{path} is over {demo.MAX_SEED_BYTES // 1_000_000} MB", 1)
     try:
+        # ValueError: bad UTF-8, bad JSON, or an integer past Python's 4,300-digit limit
         seed = json.loads(path.read_bytes().decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):
         _fail(f"{path} is not a JSON seed file", 1)
     if not isinstance(seed, dict):
         _fail(f"{path} is not a JSON seed file", 1)
@@ -49,8 +50,16 @@ def _read(path: Path) -> dict[str, Any]:
     if version != demo.SEED_VERSION:
         shown = version if isinstance(version, int) else "missing or not a number"
         _fail(f"seed schema_version {shown}, expected {demo.SEED_VERSION}", 1)
-    if not seed.get("runs"):
+    runs = seed.get("runs")
+    if not isinstance(runs, list) or not runs:
         _fail(f"{path} holds no runs", 1)
+    try:
+        # JSON can escape a lone surrogate, which no UTF-8 text (the store, the terminal) holds
+        json.dumps(seed, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        _fail(f"{path} holds text that isn't valid Unicode", 1)
+    except RecursionError:
+        _fail(f"{path} is not a JSON seed file", 1)
     return seed
 
 
@@ -111,7 +120,9 @@ def seed(
             except RedactionKeyError as error:
                 _fail(str(error), 2)
             except (OSError, UnicodeDecodeError) as error:  # its text can hold the key's bytes
-                _fail(f"can't read or create the redaction key ({type(error).__name__})", 2)
+                at = getattr(error, "filename", None)  # OSError's path; never the key itself
+                where = f" at {at}" if at else ""
+                _fail(f"can't read or create the redaction key{where} ({type(error).__name__})", 2)
             # One entry at a time, so a failure names its entry; one commit at the end.
             for n, entry in enumerate(document["runs"], start=1):
                 try:
@@ -127,6 +138,7 @@ def seed(
             if error.connection_invalidated:
                 typer.echo(f"error: {UNREACHABLE}", err=True)
                 raise typer.Exit(code=2) from error
+            # psycopg's class (ProgramLimitExceeded, QueryCanceled) says which fault it was
             where = "the seed" if n is None else f"seed entry {n}"
-            _fail(f"the store refused {where} ({type(error).__name__})", 1)
+            _fail(f"the store refused {where} ({type(error.orig or error).__name__})", 1)
     typer.echo(f"Loaded {_counts(document)} from {path}. Open {UI_URL}")

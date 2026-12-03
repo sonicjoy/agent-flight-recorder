@@ -24,7 +24,7 @@ docker compose up -d --build
 docker compose run --rm --build seed
 ```
 
-Then open <http://127.0.0.1:8080>: the replay UI lists the demo runs (17 issue-triager runs and one Claude Code session), each with its timeline. The first command builds and starts Postgres, the API and the UI; the second loads `demo/seed.json` into the store. TIME_LINE
+Then open <http://127.0.0.1:8080>: the replay UI lists the demo runs (17 issue-triager runs and one Claude Code session), each with its timeline. The first command builds and starts Postgres, the API and the UI; the second loads `demo/seed.json` into the store. About 70 seconds from a clean clone on a GitHub-hosted ubuntu-latest runner (4 cores, measured 2026-12-03; build and start 61 s, seed 8 s, UI serving all runs under 1 s; [run](https://github.com/sonicjoy/agent-flight-recorder/actions/runs/47145191224)). A first build on your machine may take longer.
 
 - **"No runs recorded yet":** the seed hasn't been loaded; run the second command.
 - **A port is in use:** the stack needs 8080 (UI), 4318 (API) and 5433 (Postgres) on 127.0.0.1. Stop whatever holds them and run the first command again.

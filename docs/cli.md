@@ -282,8 +282,8 @@ one, so it can never write over runs you recorded. In compose it is the `seed` s
 
 A run counts as the seed's when its `source` and `external_id` match; the counts are by
 agent, or by source for a run with none. A file that is missing, over 5 MB, not JSON, of
-another `schema_version`, empty, or holds a run twice or without its keys is refused with
-exit 1; so is an entry that can't be loaded (`seed entry <n> is malformed (<error type>)`,
+another `schema_version`, empty, holds text that isn't valid Unicode, or holds a run twice
+or without its keys is refused with exit 1; so is an entry that can't be loaded (`seed entry <n> is malformed (<error type>)`,
 or `the store refused seed entry <n> (<error type>)`), and then none of the seed is kept.
 Messages never quote the file. An unreachable or out-of-date store, a connection lost
 mid-load, a redaction key it can't use, or `K_SERVICE` being set (Cloud Run) exits 2.

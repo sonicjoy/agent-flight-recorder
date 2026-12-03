@@ -15,7 +15,7 @@ export COMPOSE_PROJECT_NAME=afr-quickstart
 UP="docker compose up -d --build"
 SEED="docker compose run --rm --build seed"
 UI="http://127.0.0.1:8080"
-SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}" # also printed to the log, which `gh` can read
 
 # The README's Quickstart must give exactly the commands this script runs.
 quickstart=$(awk '/^## /{inside = ($0 == "## Quickstart")} inside' README.md)
@@ -76,7 +76,7 @@ esac
   echo "| **Total** | **$((served - start))** |"
   echo ""
   echo "Runner: $(nproc) cores, $(date -u +%Y-%m-%d)."
-} >>"$SUMMARY"
+} | tee -a "$SUMMARY"
 
 # Checked last, so the run that measures the time still writes it to the summary above.
 if grep -q 'TIME_LINE' README.md; then
