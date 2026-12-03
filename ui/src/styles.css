@@ -73,6 +73,51 @@ a {
   border-bottom: 1px solid var(--line);
 }
 
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 16px;
+  margin-top: 16px;
+  font-size: 13px;
+}
+
+.filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+}
+
+.filters input,
+.filters select,
+.filters button {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+
+.filters input:not([type="date"]) {
+  width: 11em;
+}
+
+.filters button {
+  cursor: pointer;
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin: 12px 0 24px;
+}
+
+.pager .newest {
+  margin-right: auto;
+}
+
 table.runs {
   width: 100%;
   border-collapse: collapse;
