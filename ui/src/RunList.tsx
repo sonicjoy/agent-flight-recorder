@@ -71,19 +71,27 @@ export function RunList({ source, filters = {} }: { source: DataSource; filters?
   if (error) return <>{form}<p className="error">Couldn't load runs: {error}</p></>;
   if (page === null) return <>{form}<p className="muted">Loading runs…</p></>;
   const runs = page.runs;
-  if (runs.length === 0)
-    return (
-      <>
-        {form}
-        <p className="muted">{filtered ? "No runs match these filters." : "No runs recorded yet."}</p>
-      </>
-    );
   const pager = (
     <nav className="pager">
       {filters.cursor && <a className="newest" href={hashOf({ ...filters, cursor: undefined })}>← Newest runs</a>}
       {page.next && <a href={hashOf({ ...filters, cursor: page.next })}>Older runs →</a>}
     </nav>
   );
+  if (runs.length === 0) {
+    // a stale link, or runs that left the filter between pages
+    const empty = filters.cursor
+      ? "No runs on this page."
+      : filtered
+        ? "No runs match these filters."
+        : "No runs recorded yet.";
+    return (
+      <>
+        {form}
+        <p className="muted">{empty}</p>
+        {pager}
+      </>
+    );
+  }
   return (
     <>
     {form}

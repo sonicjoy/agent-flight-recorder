@@ -41,6 +41,8 @@ from flight_recorder.store.read import (
 
 SCHEMA_VERSION = 1
 MAX_LIMIT = 200
+MAX_CURSOR = 200
+"""Longer than any cursor `_cursor` writes (about 100 characters)."""
 
 
 def _labels(session: Session, run_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[Label]]:
@@ -84,6 +86,8 @@ def _cursor(run: Run) -> str:
 
 def _position(cursor: str) -> tuple[datetime, uuid.UUID]:
     try:
+        if len(cursor) > MAX_CURSOR:  # a count, not where `json` runs out of stack
+            raise ValueError("too long")
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
         at, run_id = json.loads(raw)
         started = datetime.fromisoformat(at)

@@ -124,7 +124,7 @@ Spans go out as a flat list in tree order: roots sorted by start time then exter
 ### 4. UI (`ui/`)
 
 *   **Stack:** React, React DOM, TypeScript, Vite and `@vitejs/plugin-react`; Vitest, Testing Library and jsdom for tests. Exact versions in `package-lock.json`; `ui/.npmrc` sets `save-exact=true` and `before=` a fixed date two weeks before install (raised by hand), the repo's rule against brand-new releases (a common supply-chain attack window).
-*   **Data:** one `DataSource` interface (`listRuns(limit)`, `getRun(id)`, `getSpanBody(runId, spanId)`). `VITE_DATA=api` fetches `/v1/...`. `VITE_DATA=snapshot` fetches `seed.json` once (copied from `demo/` into the build at build time) and answers from memory. Nothing else in the app knows which it has.
+*   **Data:** one `DataSource` interface (`listRuns(query)` giving a page of runs and the next cursor (step 10; `limit` alone before it), `getRun(id)`, `getSpanBody(runId, spanId)`). `VITE_DATA=api` fetches `/v1/...`. `VITE_DATA=snapshot` fetches `seed.json` once (copied from `demo/` into the build at build time) and answers from memory. Nothing else in the app knows which it has.
 *   **Screens:** the run list, and the run view at `#/runs/<id>` with the timeline and span panel. In snapshot mode a banner says these are recorded demo runs and links to the repo.
 *   **Timeline:** a pure `layout(spans: SpanRow[]): Bar[]` turns `offset_ms` and `duration_ms` into bar positions (`left` and `width` as fractions of the axis, `open`, `indent`); the 2 px minimum is applied when rendering:
     *   the axis runs from 0 to the largest end over all spans, counting an open span's start as its end, plus 1 ms; a run with no spans shows "no spans";

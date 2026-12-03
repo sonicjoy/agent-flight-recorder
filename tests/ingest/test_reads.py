@@ -5,9 +5,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Callable, Generator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from random import Random
 from typing import Any
 from urllib.parse import quote
@@ -26,7 +28,14 @@ from flight_recorder.store.db import upgrade
 from flight_recorder.store.labels import add_label
 from flight_recorder.store.models import Run, Span
 from flight_recorder.store.published import body, run_row, span_rows
-from flight_recorder.store.read import RunFilter, find_runs, span_body, span_tree, summaries_of
+from flight_recorder.store.read import (
+    RUN_STATES,
+    RunFilter,
+    find_runs,
+    span_body,
+    span_tree,
+    summaries_of,
+)
 from flight_recorder.store.write import RunIn, SpanIn, record_run
 
 pytestmark = pytest.mark.db
@@ -377,3 +386,22 @@ def test_a_cursor_whose_time_has_no_zone_is_400(mixed: Engine) -> None:
     response = client(mixed).get(f"/v1/runs?cursor={cursor}")
     assert response.status_code == 400
     assert "cursor" in response.json()["error"]
+
+
+def test_a_cursor_longer_than_any_the_api_gives_is_400_before_it_is_decoded(
+    mixed: Engine,
+) -> None:
+    """A fixed length, not where `json` runs out of stack: 5000 nested `[` gave a 500."""
+    deep = base64.urlsafe_b64encode(b"[" * 5000).decode()
+    response = client(mixed).get(f"/v1/runs?cursor={deep}")
+    assert response.status_code == 400
+    assert "cursor" in response.json()["error"]
+
+
+def test_the_uis_run_states_are_the_stores() -> None:
+    """ui/src/filters.ts keeps its own copy of RUN_STATES; a state added to one only would
+    vanish from shared links or be refused by the API."""
+    source = (Path(__file__).parents[2] / "ui" / "src" / "filters.ts").read_text(encoding="utf-8")
+    found = re.search(r"RUN_STATES = \[([^\]]*)\]", source)
+    assert found is not None
+    assert sorted(re.findall(r'"([^"]+)"', found[1])) == sorted(RUN_STATES)

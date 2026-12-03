@@ -193,6 +193,13 @@ describe("filters and paging", () => {
     expect(screen.getByRole("link", { name: /clear filters/i }).getAttribute("href")).toBe("#/");
   });
 
+  it("says a page reached by a cursor is empty, and links back to the newest", async () => {
+    const none: DataSource = { ...fakeSource([]), listRuns: async () => ({ runs: [], next: null }) };
+    render(<RunList source={none} filters={{ cursor: "stale" }} />);
+    expect(await screen.findByText(/no runs on this page/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /newest runs/i }).getAttribute("href")).toBe("#/");
+  });
+
   it("follows the hash: the app lists with the filters it names", async () => {
     window.location.hash = "#/?source=claude-code";
     const { source, asked } = recording(null);
