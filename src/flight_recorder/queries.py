@@ -50,7 +50,8 @@ from flight_recorder.store.read import (
     RunNotFoundError,
     RunSummary,
     SpanNode,
-    parse_when,
+    filter_text,
+    filter_time,
     resolve_run,
     span_content,
     span_tree,
@@ -187,9 +188,10 @@ def _brief(summary: RunSummary) -> Result:
 
 def _plain(value: str | None, name: str) -> str | None:
     """`value` unless it holds a NUL, which Postgres can't take in text."""
-    if value is not None and "\x00" in value:
-        raise QueryError(f"{name} can't contain a NUL character")
-    return value
+    try:
+        return filter_text(value, name)
+    except ValueError as error:
+        raise QueryError(str(error)) from None
 
 
 ATTR_KEYS = 20
@@ -379,12 +381,10 @@ def explain_run(session: Session, ref: str, now: datetime) -> Result:
 
 
 def _when(value: str | None, now: datetime, name: str) -> datetime | None:
-    if value is None or not value.strip():
-        return None
     try:
-        return parse_when(cast("str", _plain(value, name)), now)
+        return filter_time(value, now, name)
     except ValueError as error:
-        raise QueryError(f"{name}: {error}") from None
+        raise QueryError(str(error)) from None
 
 
 def search_runs(

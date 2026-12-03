@@ -19,12 +19,24 @@ read what was recorded.
 
 | Route | Answer |
 |---|---|
-| `GET /v1/runs?limit=` | The newest runs (1-200, default 100) |
+| `GET /v1/runs?limit=&source=&agent=&status=&since=&until=&cursor=` | The newest matching runs (1-200 a page, default 100), and `next`: the cursor for the following page, or null |
 | `GET /v1/runs/{id}` | A run and its spans, as a flat list in tree order with each span's depth |
 | `GET /v1/runs/{id}/spans/{span_id}` | One span's redacted input and output (404 unless it is in that run) |
 
 Every answer holds the published fields only (`store/published.py`): never raw attributes,
 label authors or label notes.
+
+The run list's filters are `afr runs list`'s: `source` and `agent` match exactly, `status` is
+one of `ok`, `error`, `unset`, `running` or `unfinished`, and `since` and `until` take what
+`--since` does (`2h`, `3d`, a date, or a date and time; without a zone, the API's local time).
+An empty value is no filter; a bad one is a 400 naming it. A page resumes after the last run
+of the one before (newest start first, then id), so runs that share a start time are never
+repeated or skipped. A cursor is opaque: pass back the `next` you were given.
+
+In the app, the filters sit above the run list and live in the URL (`#/?agent=...&status=error`),
+so the back button, a reload and a shared link keep them. The From and To days are whole
+days in your browser's time zone; the app sends them as times with an offset. The demo site
+answers the same filters from the seed.
 
 ## Work on it
 

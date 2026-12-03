@@ -62,6 +62,25 @@ def parse_when(value: str, now: datetime) -> datetime:
         raise ValueError(f"{value!r} is out of range") from None
 
 
+def filter_text(value: str | None, name: str) -> str | None:
+    """A text filter as given, unless it holds a NUL, which Postgres can't take in text:
+    ValueError naming the filter. The MCP tools and the read API check filters alike."""
+    if value is not None and "\x00" in value:
+        raise ValueError(f"{name} can't contain a NUL character")
+    return value
+
+
+def filter_time(value: str | None, now: datetime, name: str) -> datetime | None:
+    """A time filter read by `parse_when`; None when empty. ValueError naming the filter."""
+    if value is None or not value.strip():
+        return None
+    filter_text(value, name)
+    try:
+        return parse_when(value, now)
+    except ValueError as error:
+        raise ValueError(f"{name}: {error}") from None
+
+
 def _last_change() -> ColumnElement[datetime]:
     """When the run or any of its spans last changed. Writing a span doesn't always touch
     the run row (its totals move only with tokens), so the run's own updated_at goes stale."""
@@ -153,9 +172,15 @@ def run_conditions(where: RunFilter, now: datetime) -> list[ColumnElement[bool]]
 
 
 def find_runs(
-    session: Session, where: RunFilter, now: datetime, ids: Sequence[uuid.UUID] | None = None
+    session: Session,
+    where: RunFilter,
+    now: datetime,
+    ids: Sequence[uuid.UUID] | None = None,
+    after: tuple[datetime, uuid.UUID] | None = None,
 ) -> list[RunSummary]:
-    """Runs matching the filter (and among `ids`, if given), newest first."""
+    """Runs matching the filter (and among `ids`, if given), newest first, then by id.
+    `after` (a run's start and id) keeps only the runs that come after that run in this
+    order, so a list can be read a page at a time without repeats or gaps."""
     query = (
         select(Run, _last_change().label("last_change"))
         .order_by(Run.started_at.desc(), Run.id)
@@ -163,6 +188,9 @@ def find_runs(
     )
     if ids is not None:
         query = query.where(Run.id.in_(ids))
+    if after is not None:
+        at, run_id = after
+        query = query.where(or_(Run.started_at < at, and_(Run.started_at == at, Run.id > run_id)))
     rows = session.execute(query.where(*run_conditions(where, now))).all()
     runs = [row.Run for row in rows]
     if not runs:

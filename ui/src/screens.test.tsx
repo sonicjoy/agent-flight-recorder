@@ -4,7 +4,7 @@ import { App } from "./App";
 import type { DataSource } from "./data";
 import { RunList } from "./RunList";
 import { RunView } from "./RunView";
-import type { RunRow, SpanBody, SpanRow } from "./types";
+import type { RunQuery, RunRow, SpanBody, SpanRow } from "./types";
 
 afterEach(cleanup);
 
@@ -32,7 +32,7 @@ function spanRow(n: number, overrides: Partial<SpanRow> = {}): SpanRow {
 
 function fakeSource(spans: SpanRow[], bodies: Record<string, SpanBody> = {}): DataSource {
   return {
-    listRuns: async () => [runRow(), runRow({ id: "r2", name: "second", unpriced: true, cost_usd: null })],
+    listRuns: async () => ({ runs: [runRow(), runRow({ id: "r2", name: "second", unpriced: true, cost_usd: null })], next: null }),
     getRun: async () => ({ run: runRow(), spans }),
     getSpanBody: async (_run, span) => bodies[span] ?? { input: null, output: null },
   };
@@ -40,7 +40,7 @@ function fakeSource(spans: SpanRow[], bodies: Record<string, SpanBody> = {}): Da
 
 describe("RunList", () => {
   it("lists runs with their state, cost and failure modes, each linking to its view", async () => {
-    render(<RunList source={fakeSource([])} />);
+    render(<RunList source={fakeSource([])} filters={{}} />);
     const link = await screen.findByRole("link", { name: /agent-flight-recorder#7/ });
     expect(link.getAttribute("href")).toBe("#/runs/r1");
     expect(screen.getByText("$0.0123")).toBeTruthy();
@@ -131,16 +131,77 @@ describe("fixes from review", () => {
     expect(errors.filter((e) => String(e).includes("same key"))).toEqual([]);
   });
 
-  it("says when the list stops at its limit", async () => {
-    const many: DataSource = { ...fakeSource([]), listRuns: async (limit) => Array.from({ length: limit }, (_, i) => runRow({ id: `r${i}` })) };
-    render(<RunList source={many} />);
-    expect(await screen.findByText(/newest 100 runs/i)).toBeTruthy();
-  });
 
   it("survives a malformed escape in the URL", async () => {
     window.location.hash = "#/runs/%E0%A4%A";
     render(<App source={{ ...fakeSource([]), getRun: async (id) => { throw new Error(`run ${id} not found`); } }} demo={false} />);
     expect(await screen.findByText(/not found/)).toBeTruthy();
+    window.location.hash = "";
+  });
+});
+
+describe("filters and paging", () => {
+  function recording(next: string | null) {
+    const asked: RunQuery[] = [];
+    const source: DataSource = {
+      ...fakeSource([]),
+      listRuns: async (query) => {
+        asked.push(query);
+        return { runs: [runRow()], next };
+      },
+    };
+    return { source, asked };
+  }
+
+  it("asks for the runs the hash's filters name", async () => {
+    const { source, asked } = recording(null);
+    render(<RunList source={source} filters={{ agent: "triager", status: "error", cursor: "c1" }} />);
+    await screen.findByRole("link", { name: /agent-flight-recorder#7/ });
+    expect(asked).toEqual([{ limit: 100, agent: "triager", status: "error", cursor: "c1" }]);
+  });
+
+  it("puts the chosen filters in the hash, starting from the newest page", async () => {
+    window.location.hash = "#/?cursor=old";
+    const { source } = recording(null);
+    render(<RunList source={source} filters={{ cursor: "old" }} />);
+    await screen.findByRole("link", { name: /agent-flight-recorder#7/ });
+    fireEvent.change(screen.getByLabelText("Agent"), { target: { value: "issue-triager" } });
+    fireEvent.change(screen.getByLabelText("State"), { target: { value: "error" } });
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-11-12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(window.location.hash).toBe("#/?agent=issue-triager&status=error&from=2026-11-12");
+    window.location.hash = "";
+  });
+
+  it("links to older runs when there are more, and back to the newest from a later page", async () => {
+    const { source } = recording("next-1");
+    render(<RunList source={source} filters={{ agent: "a" }} />);
+    const older = await screen.findByRole("link", { name: /older runs/i });
+    expect(older.getAttribute("href")).toBe("#/?agent=a&cursor=next-1");
+    expect(screen.queryByRole("link", { name: /newest runs/i })).toBeNull();
+    cleanup();
+    render(<RunList source={recording(null).source} filters={{ agent: "a", cursor: "next-1" }} />);
+    const newest = await screen.findByRole("link", { name: /newest runs/i });
+    expect(newest.getAttribute("href")).toBe("#/?agent=a");
+    expect(screen.queryByRole("link", { name: /older runs/i })).toBeNull();
+  });
+
+  it("says when no run matches the filters", async () => {
+    const none: DataSource = { ...fakeSource([]), listRuns: async () => ({ runs: [], next: null }) };
+    render(<RunList source={none} filters={{ agent: "nobody" }} />);
+    expect(await screen.findByText(/no runs match/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /clear filters/i }).getAttribute("href")).toBe("#/");
+  });
+
+  it("follows the hash: the app lists with the filters it names", async () => {
+    window.location.hash = "#/?source=claude-code";
+    const { source, asked } = recording(null);
+    render(<App source={source} demo={false} />);
+    await screen.findByRole("link", { name: /agent-flight-recorder#7/ });
+    expect(asked.at(-1)).toEqual({ limit: 100, source: "claude-code" });
+    window.location.hash = "#/?source=otel";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await waitFor(() => expect(asked.at(-1)).toEqual({ limit: 100, source: "otel" }));
     window.location.hash = "";
   });
 });

@@ -106,7 +106,7 @@ Spans go out as a flat list in tree order: roots sorted by start time then exter
 
 | Route | Answer |
 |---|---|
-| `GET /v1/runs?limit=` | `{"schema_version": 1, "runs": [run row]}`: the newest runs in `find_runs` order (`started_at DESC, id ASC`); `limit` 1-200, default 100 |
+| `GET /v1/runs?limit=` | `{"schema_version": 1, "runs": [run row]}`: the newest runs in `find_runs` order (`started_at DESC, id ASC`); `limit` 1-200, default 100. Step 10 adds `source`, `agent`, `status`, `since`, `until` and an opaque `cursor`, and `"next"` (the cursor for the following page, or null) |
 | `GET /v1/runs/{id}` | `{"schema_version": 1, "run": run row, "spans": [span row]}` |
 | `GET /v1/runs/{id}/spans/{span_id}` | `{"schema_version": 1, "input": ..., "output": ...}` |
 

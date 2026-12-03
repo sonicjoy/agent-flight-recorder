@@ -40,3 +40,18 @@ export type SpanRow = {
 export type RunDetail = { run: RunRow; spans: SpanRow[] };
 
 export type SpanBody = { input: unknown; output: unknown };
+
+/** What the run list asks for: the read API's query parameters (§2, step 10). `since` and
+ *  `until` are ISO times with an offset; `cursor` is a `next` from an earlier page. */
+export type RunQuery = {
+  limit: number;
+  source?: string;
+  agent?: string;
+  status?: string;
+  since?: string;
+  until?: string;
+  cursor?: string;
+};
+
+/** One page of runs, and the cursor for the page after it (null on the last page). */
+export type RunPage = { runs: RunRow[]; next: string | null };

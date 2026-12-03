@@ -1,31 +1,92 @@
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import type { DataSource } from "./data";
+import { type Filters, hashOf, queryOf, RUN_STATES } from "./filters";
 import { cost, duration, tokens, when } from "./format";
-import type { RunRow } from "./types";
+import type { RunPage } from "./types";
 
 const LIMIT = 100;
 
-export function RunList({ source }: { source: DataSource }) {
-  const [runs, setRuns] = useState<RunRow[] | null>(null);
+function FilterForm({ filters, page }: { filters: Filters; page: RunPage | null }) {
+  const [draft, setDraft] = useState<Filters>(filters);
+  useEffect(() => setDraft(filters), [filters]);
+  const set = (key: keyof Filters) => (event: { target: { value: string } }) =>
+    setDraft((d) => ({ ...d, [key]: event.target.value }));
+  const apply = (event: FormEvent) => {
+    event.preventDefault();
+    window.location.hash = hashOf({ ...draft, cursor: undefined }); // new filters start at the newest
+  };
+  // suggestions from the page shown: the API has no list of agents or sources
+  const seen = (pick: (r: RunPage["runs"][number]) => string | null) =>
+    [...new Set((page?.runs ?? []).map(pick).filter((v): v is string => !!v))].sort();
+  return (
+    <form className="filters" onSubmit={apply}>
+      <label>
+        Agent <input value={draft.agent ?? ""} onChange={set("agent")} list="agents" />
+      </label>
+      <datalist id="agents">{seen((r) => r.agent).map((v) => <option key={v} value={v} />)}</datalist>
+      <label>
+        Source <input value={draft.source ?? ""} onChange={set("source")} list="sources" />
+      </label>
+      <datalist id="sources">{seen((r) => r.source).map((v) => <option key={v} value={v} />)}</datalist>
+      <label>
+        State{" "}
+        <select value={draft.status ?? ""} onChange={set("status")}>
+          <option value="">any</option>
+          {RUN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+      </label>
+      <label>
+        From <input type="date" value={draft.from ?? ""} onChange={set("from")} />
+      </label>
+      <label>
+        To <input type="date" value={draft.to ?? ""} onChange={set("to")} />
+      </label>
+      <button type="submit">Apply</button>
+      <a href="#/">Clear filters</a>
+    </form>
+  );
+}
+
+export function RunList({ source, filters = {} }: { source: DataSource; filters?: Filters }) {
+  const [page, setPage] = useState<RunPage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const key = hashOf(filters);
 
   useEffect(() => {
     let live = true;
-    source.listRuns(LIMIT).then(
-      (found) => live && setRuns(found),
+    setPage(null);
+    setError(null);
+    source.listRuns(queryOf(filters, LIMIT)).then(
+      (found) => live && setPage(found),
       (failed: unknown) => live && setError(String(failed)),
     );
     return () => {
       live = false;
     };
-  }, [source]);
+    // `key` stands for `filters`: a new object with the same values asks nothing new
+  }, [source, key]);
 
-  if (error) return <p className="error">Couldn't load runs: {error}</p>;
-  if (runs === null) return <p className="muted">Loading runs…</p>;
-  if (runs.length === 0) return <p className="muted">No runs recorded yet.</p>;
+  const filtered = Object.keys(filters).some((k) => k !== "cursor");
+  const form = <FilterForm filters={filters} page={page} />;
+  if (error) return <>{form}<p className="error">Couldn't load runs: {error}</p></>;
+  if (page === null) return <>{form}<p className="muted">Loading runs…</p></>;
+  const runs = page.runs;
+  if (runs.length === 0)
+    return (
+      <>
+        {form}
+        <p className="muted">{filtered ? "No runs match these filters." : "No runs recorded yet."}</p>
+      </>
+    );
+  const pager = (
+    <nav className="pager">
+      {filters.cursor && <a href={hashOf({ ...filters, cursor: undefined })}>← Newest runs</a>}
+      {page.next && <a href={hashOf({ ...filters, cursor: page.next })}>Older runs →</a>}
+    </nav>
+  );
   return (
     <>
-    {runs.length === LIMIT && <p className="muted">The newest {LIMIT} runs.</p>}
+    {form}
     <table className="runs">
       <thead>
         <tr>
@@ -67,6 +128,7 @@ export function RunList({ source }: { source: DataSource }) {
         ))}
       </tbody>
     </table>
+    {pager}
     </>
   );
 }

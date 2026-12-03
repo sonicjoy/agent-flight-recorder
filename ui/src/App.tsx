@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { DataSource } from "./data";
+import { filtersOf } from "./filters";
 import { RunList } from "./RunList";
 import { RunView } from "./RunView";
 
@@ -18,10 +19,12 @@ function routeOf(hash: string): string | null {
 }
 
 export function App({ source, demo }: { source: DataSource; demo: boolean }) {
-  const [run, setRun] = useState(() => routeOf(window.location.hash));
+  const [hash, setHash] = useState(() => window.location.hash);
+  const run = routeOf(hash);
+  const filters = useMemo(() => filtersOf(hash), [hash]);
 
   useEffect(() => {
-    const follow = () => setRun(routeOf(window.location.hash));
+    const follow = () => setHash(window.location.hash);
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   }, []);
@@ -40,7 +43,7 @@ export function App({ source, demo }: { source: DataSource; demo: boolean }) {
           Claude Code session. Inputs and outputs were redacted when recorded. <a href={REPO}>The code</a>
         </p>
       )}
-      <main>{run ? <RunView source={source} id={run} /> : <RunList source={source} />}</main>
+      <main>{run ? <RunView source={source} id={run} /> : <RunList source={source} filters={filters} />}</main>
     </>
   );
 }

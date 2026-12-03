@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import uuid
 from collections.abc import Callable, Generator
 from datetime import UTC, datetime, timedelta
+from random import Random
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -236,3 +240,140 @@ def test_a_value_too_deep_to_send_is_named_not_sent() -> None:
     assert shown(deep) == deep  # at the limit: sent as it is
     assert shown([deep]) == TOO_DEEP  # one past it, on every platform
     assert shown({"a": [1]}) == {"a": [1]}
+
+
+# --- step 10: filters and cursor paging -------------------------------------------------
+
+
+def record_at(session: Session, external_id: str, at: datetime, **fields: Any) -> uuid.UUID:
+    run = RunIn(source=fields.get("source", "otel"), external_id=external_id,
+                agent=fields.get("agent", "issue-triager"), name=external_id,
+                status=fields.get("status", "ok"), started_at=at,
+                ended_at=at + timedelta(seconds=1))  # fmt: skip
+    span = SpanIn(external_id="root", kind="agent", name="run", started_at=at,
+                  ended_at=at + timedelta(seconds=1))  # fmt: skip
+    return record_run(session, run, [span], redactor=REDACTOR)
+
+
+def walk(api: TestClient, query: str, limit: int) -> list[str]:
+    """Every page of `/v1/runs?<query>` at page size `limit`, following `next`."""
+    found: list[str] = []
+    cursor = ""
+    for _ in range(1000):
+        document = api.get(f"/v1/runs?limit={limit}&{query}{cursor}").json()
+        found += [r["external_id"] for r in document["runs"]]
+        if document["next"] is None:
+            return found
+        assert len(document["runs"]) == limit
+        cursor = f"&cursor={quote(document['next'])}"
+    raise AssertionError("paging never ended")
+
+
+def test_paging_returns_every_run_once_in_list_order_for_any_page_size(
+    make_database: Callable[[], str],
+) -> None:
+    """I1 (tier standard): `next` resumes at `started_at < t OR (started_at = t AND
+    id > i)`, so runs sharing a start time are neither repeated nor skipped."""
+    random = Random(10)
+    micros = [0, 1, 500_000, 999_999]
+    arrangements = {
+        "shared times": [
+            T0 + timedelta(seconds=random.choice([0, 1, 2]), microseconds=random.choice(micros))
+            for _ in range(23)
+        ],
+        "one time": [T0] * 9,
+    }
+    for name, times in arrangements.items():
+        url = make_database()
+        upgrade(url)
+        engine = create_engine(url)
+        with Session(engine) as session, session.begin():
+            for n, at in enumerate(times):
+                record_at(session, f"{name}-{n}", at)
+        api = client(engine)
+        everything = [r["external_id"] for r in api.get("/v1/runs?limit=200").json()["runs"]]
+        assert sorted(everything) == sorted(f"{name}-{n}" for n in range(len(times)))
+        for limit in range(1, len(times) + 2):
+            assert walk(api, "", limit) == everything, (name, limit)
+        engine.dispose()
+
+
+@pytest.fixture
+def mixed(make_database: Callable[[], str]) -> Generator[Engine]:
+    url = make_database()
+    upgrade(url)
+    engine = create_engine(url)
+    with Session(engine) as session, session.begin():
+        record_at(session, "ok-1", T0, status="ok")
+        record_at(session, "err-1", T0 + timedelta(minutes=1), status="error")
+        record_at(session, "ok-2", T0 + timedelta(minutes=2), status="ok")
+        record_at(session, "cc", T0 + timedelta(minutes=3), source="claude_code", agent="cc")
+    yield engine
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("source=claude_code", ["cc"]),
+        ("agent=issue-triager", ["ok-2", "err-1", "ok-1"]),
+        ("status=error", ["err-1"]),
+        ("status=ok&agent=issue-triager", ["ok-2", "ok-1"]),
+        ("since=2026-11-12T09:01:00%2B00:00", ["cc", "ok-2", "err-1"]),
+        ("until=2026-11-12T09:01:00%2B00:00", ["ok-1"]),
+        ("since=2026-11-12T09:00:30Z&until=2026-11-12T09:02:30Z", ["ok-2", "err-1"]),
+        ("since=1w", []),  # relative, as the CLI reads it: the runs are older than a week
+        ("until=1w", ["cc", "ok-2", "err-1", "ok-1"]),
+        ("agent=&source=", ["cc", "ok-2", "err-1", "ok-1"]),  # empty means no filter
+        ("agent=nobody", []),
+    ],
+)
+def test_the_run_list_takes_run_filters_fields(
+    mixed: Engine, query: str, expected: list[str]
+) -> None:
+    document = client(mixed).get(f"/v1/runs?{query}").json()
+    assert [r["external_id"] for r in document["runs"]] == expected
+    assert document["next"] is None
+
+
+def test_paging_through_a_filtered_list_gives_exactly_that_list(mixed: Engine) -> None:
+    """I2."""
+    assert walk(client(mixed), "status=ok", 1) == ["cc", "ok-2", "ok-1"]
+
+
+def test_next_is_null_when_the_last_page_is_exactly_full(mixed: Engine) -> None:
+    api = client(mixed)
+    first = api.get("/v1/runs?limit=3").json()
+    assert first["next"] is not None
+    last = api.get(f"/v1/runs?limit=1&cursor={quote(first['next'])}").json()
+    assert [r["external_id"] for r in last["runs"]] == ["ok-1"]
+    assert last["next"] is None
+
+
+@pytest.mark.parametrize(
+    ("query", "field"),
+    [
+        ("status=finished", "status"),
+        ("since=yesterday", "since"),
+        ("until=2026-13-40", "until"),
+        ("since=9999999w", "since"),  # out of range
+        ("agent=a%00b", "agent"),
+        ("source=a%00b", "source"),
+        ("cursor=nonsense", "cursor"),
+        ("cursor=WyJ4Il0", "cursor"),  # base64 of a JSON list that isn't a cursor
+        ("cursor=WzEsMl0", "cursor"),  # [1, 2]: not a time and an id
+    ],
+)
+def test_a_bad_filter_or_cursor_is_400_naming_it(mixed: Engine, query: str, field: str) -> None:
+    response = client(mixed).get(f"/v1/runs?{query}")
+    assert response.status_code == 400, response.text
+    assert field in response.json()["error"]
+
+
+def test_a_cursor_whose_time_has_no_zone_is_400(mixed: Engine) -> None:
+    """A naive time would be read in the database session's zone: a wrong page, silently."""
+    raw = json.dumps(["2026-11-12T09:01:00", str(uuid.uuid4())]).encode()
+    cursor = base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    response = client(mixed).get(f"/v1/runs?cursor={cursor}")
+    assert response.status_code == 400
+    assert "cursor" in response.json()["error"]
