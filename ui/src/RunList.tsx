@@ -80,7 +80,7 @@ export function RunList({ source, filters = {} }: { source: DataSource; filters?
     );
   const pager = (
     <nav className="pager">
-      {filters.cursor && <a href={hashOf({ ...filters, cursor: undefined })}>← Newest runs</a>}
+      {filters.cursor && <a className="newest" href={hashOf({ ...filters, cursor: undefined })}>← Newest runs</a>}
       {page.next && <a href={hashOf({ ...filters, cursor: page.next })}>Older runs →</a>}
     </nav>
   );
