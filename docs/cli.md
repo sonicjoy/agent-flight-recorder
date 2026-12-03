@@ -268,6 +268,29 @@ uv run afr eval agreement --suite comment-judge --field grade
 
 **Exit codes (`agreement`):** 0 when no case was stale or errored (other left-out cases are listed but don't change it). 1 when a case was stale or errored: the numbers are partial, and printed anyway. 2 for usage errors, and for no `outputs.jsonl` at all, unlike `grade`, which reports every case stale: there is nothing to measure.
 
+## `afr seed <file>`
+
+Loads a seed file (the demo runs, `demo/seed.json`) into the store, but only into an empty
+one, so it can never write over runs you recorded. In compose it is the `seed` service:
+`docker compose run --rm --build seed`. Design: [designs/quickstart.md](designs/quickstart.md).
+
+| The store | What it does | Exit |
+|---|---|---|
+| Empty | Loads every run, its spans and labels in one transaction, and prints `Loaded 18 runs (17 issue-triager, 1 claude-code) from <file>. Open http://127.0.0.1:8080` | 0 |
+| Holds every run in the seed (other runs may be there too) | Prints `The seed is already loaded: ...` and writes nothing | 0 |
+| Anything else | Writes nothing; says how many runs the store holds and gives the commands for a separate demo store, or for deleting this one | 1 |
+
+A run counts as the seed's when its `source` and `external_id` match; the counts are by
+agent, or by source for a run with none. A file that is missing, over 5 MB, not JSON, of
+another `schema_version`, empty, or holds a run twice or without its keys is refused with
+exit 1; so is an entry that can't be loaded (`seed entry <n> is malformed (<error type>)`),
+and then none of the seed is kept. Messages never quote the file. An unreachable or
+out-of-date store, a redaction key it can't use, or `K_SERVICE` being set (Cloud Run) exits 2.
+
+"Already loaded" compares keys, not content: a store holding an older seed with the same
+runs reports it as loaded, and one whose runs differ is refused. Use a separate store for
+the new one.
+
 ## Choosing a run
 
 | You type | It means |

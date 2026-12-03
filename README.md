@@ -15,6 +15,23 @@ An open-source tool that records every AI agent run, replays it as a timeline, f
 - **Guard**: an eval harness and red-team set that run in CI so regressions fail the build.
 - **Query**: an MCP server so agents can search past runs and ask "why did run X fail?"
 
+## Quickstart
+
+You need Docker with Compose v2 (Docker Desktop, running, on Windows and macOS). No Python, Node or API keys. From a clone of this repo, run these one after the other:
+
+```sh
+docker compose up -d --build
+docker compose run --rm --build seed
+```
+
+Then open <http://127.0.0.1:8080>: the replay UI lists the demo runs (17 issue-triager runs and one Claude Code session), each with its timeline. The first command builds and starts Postgres, the API and the UI; the second loads `demo/seed.json` into the store. TIME_LINE
+
+- **"No runs recorded yet":** the seed hasn't been loaded; run the second command.
+- **A port is in use:** the stack needs 8080 (UI), 4318 (API) and 5433 (Postgres) on 127.0.0.1. Stop whatever holds them and run the first command again.
+- **"nothing was loaded: the seed loads only into an empty store":** your store already holds other runs. The message gives the commands for a separate demo store that keeps yours.
+
+Running the seed again prints "already loaded" and changes nothing. `docker compose down` stops it all and keeps the data. Search needs embeddings first: `uv run afr embed` (see [docs/search.md](docs/search.md)).
+
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/), Python 3.12+ and Docker (for the run store's Postgres).

@@ -7,9 +7,11 @@ span's redacted input and output. Design: [designs/replay-ui.md](designs/replay-
 
 ```powershell
 docker compose up -d --build
+docker compose run --rm --build seed   # optional: load the demo runs into an empty store
 ```
 
-Then open <http://127.0.0.1:8080>. The `ui` service serves the app and passes `/v1/*` to the
+Then open <http://127.0.0.1:8080>. The second command loads `demo/seed.json` only into a
+store with no runs, and writes nothing otherwise ([cli.md](cli.md#afr-seed-file)). The `ui` service serves the app and passes `/v1/*` to the
 API container, which reads your store. No key is asked for: compose runs the API without keys,
 published on `127.0.0.1` only.
 

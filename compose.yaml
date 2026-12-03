@@ -1,5 +1,7 @@
 # The recorder locally: Postgres with pgvector, a one-off migration, the ingest API and the replay UI.
 #   docker compose up -d --build   all four; the API on 127.0.0.1:4318, the replay UI on 127.0.0.1:8080
+#   docker compose run --rm --build seed   then load the demo runs (profile "seed"; only into an
+#                                          empty store, docs/designs/quickstart.md)
 #   docker compose up -d db        Postgres only, to run `uv run afr serve` yourself on 4318
 #   docker compose down            stop it all; the data stays in the afr-db volume
 # Port 5433 on the host, so it doesn't clash with a locally installed Postgres on 5432.
@@ -64,7 +66,30 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
-      - api
+      api:
+        condition: service_healthy # the API image's healthcheck: no 502 while it starts
+
+  # One-off, never started by `up`: load demo/seed.json into an empty store (#30).
+  # `docker compose run --rm --build seed`; the rebuild reuses `up --build`'s layers.
+  seed:
+    build: .
+    profiles: ["seed"]
+    command: ["afr", "seed", "/seed/seed.json"]
+    environment:
+      <<: *api-env
+      AFR_REDACTION_KEY: # the API's key source, so no second key is made
+    volumes:
+      - afr-home:/home/afr/.afr
+      # the file alone: demo/ also holds the owner's git-ignored .denylist
+      - type: bind
+        source: ./demo/seed.json
+        target: /seed/seed.json
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   afr-db:

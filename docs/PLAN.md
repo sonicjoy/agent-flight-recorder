@@ -12,7 +12,7 @@
 
 ## Definition of done (6 Dec)
 
-- [ ] Public repo where `docker compose up` plus `afr seed` shows the replay UI with demo runs in under five minutes
+- [ ] Public repo where `docker compose up -d --build` then `docker compose run --rm --build seed` shows the replay UI with demo runs in under five minutes (#30, [designs/quickstart.md](designs/quickstart.md))
 - [ ] Records Claude Code sessions (hooks) and OpenTelemetry agent traces, with redaction before anything is stored
 - [ ] Eval suite for any agent (own harness, golden cases, LLM judge, red-team set); the triager's gates CI, and the analyst's shows the same tools work on a second agent
 - [ ] Analyst that groups failures by cause and drafts eval cases; MCP server that answers "why did run X fail?"

@@ -16,10 +16,10 @@ from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Any, cast
+from typing import Any, Literal, cast
 from urllib.parse import unquote
 
-from sqlalchemy import select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from flight_recorder.payloads import too_deep
@@ -294,7 +294,9 @@ def dumps(value: Any) -> str:
 
 def load_seed(session: Session, seed: dict[str, Any], redactor: Redactor) -> list[uuid.UUID]:
     """Write the seed's runs through `record_run` (the one redacting write path) and add
-    their labels; returns the new runs' ids, in the seed's order. #30's `afr seed` calls this."""
+    their labels; returns the new runs' ids, in the seed's order. A run already in the store
+    under the same keys is written over (its spans lose their recorded attributes), so call
+    it through `afr seed`, which loads only into an empty store."""
     if seed.get("schema_version") != SEED_VERSION:
         raise SeedError(
             f"seed schema_version {seed.get('schema_version')!r}, expected {SEED_VERSION}"
@@ -347,3 +349,42 @@ def load_seed(session: Session, seed: dict[str, Any], redactor: Redactor) -> lis
                       redactor=redactor, span_id=span_ids[span] if span else None)  # fmt: skip
         loaded.append(run_id)
     return loaded
+
+
+SeedState = Literal["empty", "loaded", "other"]
+
+
+def _field(value: Any, key: str) -> Any:
+    return cast(dict[str, Any], value).get(key) if isinstance(value, dict) else None
+
+
+def seed_keys(seed: dict[str, Any]) -> frozenset[tuple[str, str]]:
+    """The seed's runs as (source, external_id) pairs: what a run is unique on in the store.
+    Messages name the entry (from 1), never its content."""
+    entries = seed.get("runs")
+    if not isinstance(entries, list) or not entries:
+        raise SeedError("the seed holds no runs")
+    keys: set[tuple[str, str]] = set()
+    for n, entry in enumerate(cast(list[Any], entries), start=1):
+        run = _field(entry, "run")
+        source, external_id = _field(run, "source"), _field(run, "external_id")
+        if not isinstance(source, str) or not isinstance(external_id, str):
+            raise SeedError(f"seed entry {n} has a duplicate or missing key")
+        if (source, external_id) in keys:
+            raise SeedError(f"seed entry {n} has a duplicate or missing key")
+        keys.add((source, external_id))
+    return frozenset(keys)
+
+
+def seed_state(session: Session, keys: frozenset[tuple[str, str]]) -> SeedState:
+    """Where the store stands against the seed, reading only: `loaded` when every one of
+    the seed's runs is there (other runs may be too), `empty` when the store has no runs,
+    `other` otherwise. `afr seed` writes only on `empty` (docs/designs/quickstart.md §1)."""
+    present = session.scalar(
+        select(func.count()).select_from(Run).where(tuple_(Run.source, Run.external_id).in_(keys))
+    )
+    if present == len(keys):
+        return "loaded"
+    if session.scalar(select(func.count()).select_from(Run)) == 0:
+        return "empty"
+    return "other"

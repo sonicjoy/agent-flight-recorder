@@ -9,8 +9,9 @@ from collections.abc import Callable, Generator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from random import Random
 from types import ModuleType, SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import create_engine, select
@@ -24,13 +25,15 @@ from flight_recorder.demo import (
     export_entry,
     load_seed,
     seed_document,
+    seed_keys,
+    seed_state,
 )
 from flight_recorder.payloads import SEND_DEPTH
 from flight_recorder.redact import Redactor
 from flight_recorder.store.db import upgrade
 from flight_recorder.store.labels import add_label
 from flight_recorder.store.models import Label, Run, Span
-from flight_recorder.store.write import RunIn, SpanIn, record_run
+from flight_recorder.store.write import RunIn, Source, SpanIn, record_run
 
 pytestmark = pytest.mark.db
 
@@ -432,3 +435,111 @@ def test_a_grade_too_deep_to_publish_is_refused(session: Session) -> None:
     session.flush()
     with pytest.raises(SeedError, match="run t1: a grade is nested too deeply"):
         export_entry(session, run, NOW)
+
+
+# --- the store rule (#30, docs/designs/quickstart.md §1) ----------------------------------
+
+
+def seed_of(*keys: tuple[str, str]) -> dict[str, Any]:
+    runs = [{"run": {"source": s, "external_id": e}} for s, e in keys]
+    return {"schema_version": 1, "runs": runs}
+
+
+def plain(session: Session, source: str, external_id: str) -> uuid.UUID:
+    run = RunIn(source=cast(Source, source), external_id=external_id, name=external_id, status="ok",
+                started_at=T0, ended_at=T0 + timedelta(seconds=1))  # fmt: skip
+    return record_run(session, run, [], redactor=REDACTOR)
+
+
+SEED_KEYS = frozenset({("otel", "a"), ("otel", "b"), ("claude_code", "a")})
+
+
+def test_seed_keys_are_the_runs_source_and_external_id() -> None:
+    assert seed_keys(seed_of(*SEED_KEYS)) == SEED_KEYS
+
+
+@pytest.mark.parametrize(
+    ("seed", "message"),
+    [
+        ({"schema_version": 1, "runs": []}, "holds no runs"),
+        ({"schema_version": 1}, "holds no runs"),
+        (seed_of(("otel", "a"), ("otel", "b"), ("otel", "a")), "seed entry 3 has a duplicate"),
+        ({"schema_version": 1, "runs": [{"run": {"external_id": "a"}}]}, "seed entry 1 .* missing"),
+        ({"schema_version": 1, "runs": [{"run": {"source": "otel"}}]}, "seed entry 1 .* missing"),
+        ({"schema_version": 1, "runs": [{"run": {"source": "otel", "external_id": 7}}]},
+         "seed entry 1 .* missing"),
+        ({"schema_version": 1, "runs": [{}]}, "seed entry 1 .* missing"),
+    ],
+    ids=["empty", "no runs list", "duplicate", "no source", "no external_id", "not a string",
+         "no run"],
+)  # fmt: skip
+def test_seed_keys_refuses_a_seed_with_no_runs_or_a_bad_key(
+    seed: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(SeedError, match=message):
+        seed_keys(seed)
+
+
+@pytest.mark.parametrize(
+    ("present", "state"),
+    [
+        ([], "empty"),
+        ([*SEED_KEYS], "loaded"),
+        ([*SEED_KEYS, ("otel", "mine")], "loaded"),  # the owner's store: the seed and more
+        ([("otel", "a")], "other"),  # part of the seed
+        ([("otel", "mine")], "other"),  # other runs only
+        ([("otel", "a"), ("otel", "b"), ("otel", "mine")], "other"),
+    ],
+    ids=["empty", "the seed", "the seed and more", "part", "others only", "part and others"],
+)
+def test_seed_state(session: Session, present: list[tuple[str, str]], state: str) -> None:
+    for source, external_id in present:
+        plain(session, source, external_id)
+    assert seed_state(session, SEED_KEYS) == state
+
+
+def test_seed_state_matches_on_the_pair_not_on_either_half(session: Session) -> None:
+    plain(session, "otel", "a")
+    plain(session, "otel", "b")
+    plain(session, "claude_code", "b")  # claude_code/a is missing, though both halves are here
+    assert seed_state(session, SEED_KEYS) == "other"
+
+
+def test_seed_state_is_the_rule_for_any_store_and_writes_nothing(
+    make_database: Callable[[], str],
+) -> None:
+    """I1 and I2 over generated stores: any subset of a five-run seed plus 0-3 other runs."""
+    rng = Random(30)
+    keys = [("otel", f"s{i}") for i in range(4)] + [("claude_code", "s0")]
+    others = [("otel", "o1"), ("claude_code", "o2"), ("otel", "o3")]
+    url = make_database()
+    upgrade(url)
+    engine = create_engine(url)
+    try:
+        for _ in range(50):
+            present = rng.sample(keys, rng.randint(0, len(keys)))
+            present += rng.sample(others, rng.randint(0, len(others)))
+            with Session(engine) as store, store.begin():
+                for source, external_id in present:
+                    plain(store, source, external_id)
+                before = sorted(store.execute(select(Run.id, Run.updated_at)).all())
+                state = seed_state(store, frozenset(keys))
+                after = sorted(store.execute(select(Run.id, Run.updated_at)).all())
+                store.rollback()
+            expected = (
+                "loaded" if set(keys) <= set(present) else "empty" if not present else "other"
+            )
+            assert state == expected, present
+            assert after == before, present
+    finally:
+        engine.dispose()
+
+
+def test_load_seed_tells_callers_to_use_afr_seed() -> None:
+    assert load_seed.__doc__ is not None
+    assert "afr seed" in load_seed.__doc__ and "same keys" in load_seed.__doc__
+
+
+def test_a_one_run_seed_is_loaded_once_its_run_is_there(session: Session) -> None:
+    plain(session, "otel", "only")
+    assert seed_state(session, frozenset({("otel", "only")})) == "loaded"

@@ -101,6 +101,15 @@ jobs:
           docker build -f ui/Dockerfile --build-arg VITE_DATA=snapshot --build-arg CADDYFILE=demo -t afr-ui:demo .
           bash scripts/check_ui_image.sh demo afr-ui:demo
 
+  quickstart:
+    name: Quickstart from a clean checkout (the README's commands)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: docker compose up, seed, and the UI serves every seed run
+        run: bash scripts/quickstart_check.sh
+
   migrations:
     name: Merged migrations unchanged
     if: github.event_name == 'pull_request'
