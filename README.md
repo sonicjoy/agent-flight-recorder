@@ -2,9 +2,15 @@
 
 An open-source tool that records every AI agent run, replays it as a timeline, finds failure patterns, and turns failed runs into eval cases.
 
-> Status: early development.
-
 **[Live demo](https://replay-ui-production.up.railway.app/)**: the replay UI with recorded runs of an issue-triage agent and one Claude Code session, redacted when recorded. It is a static snapshot, with no API or database behind it.
+
+![The replay UI's run list: issue-triager runs and one Claude Code session, with state, duration, tokens and cost](docs/images/run-list.png)
+
+## The problem
+
+When an agent gets something wrong, the answer is usually all you have. Which tool did it call, what came back, which model call took the time, where did the cost go? Logs, if there are any, are one line per event, in a different shape for every framework. A failure you did find rarely becomes a test, so the next prompt change can bring it back without anyone noticing. And whatever you do record holds what the agent saw: keys pasted into a terminal, email addresses, file contents.
+
+Agent Flight Recorder takes runs from any agent that exports OpenTelemetry, and from Claude Code sessions, in one shape. It redacts them before storing anything, shows each run as a timeline, and turns failed runs into eval cases that a harness grades against a baseline.
 
 ## What it does
 
@@ -12,7 +18,7 @@ An open-source tool that records every AI agent run, replays it as a timeline, f
 - **Store**: runs, spans, tool calls, tokens and cost in Postgres, with pgvector embeddings for searching runs by meaning.
 - **Replay**: a CLI and a React timeline UI to step through any run.
 - **Analyse**: `afr analyse` groups an agent's failed runs by exactly how they went wrong, has a cheap model name each group, and drafts eval cases you approve.
-- **Guard**: an eval harness and red-team set that run in CI so regressions fail the build.
+- **Guard**: `afr eval` runs any agent against YAML cases and compares the result with a committed baseline, so a change that makes things worse shows up. An LLM judge and red-team cases use the same harness.
 - **Query**: an MCP server so agents can search past runs and ask "why did run X fail?"
 
 ## Quickstart
@@ -31,6 +37,100 @@ Then open <http://127.0.0.1:8080>: the replay UI lists the demo runs (17 issue-t
 - **"nothing was loaded: the seed loads only into an empty store":** your store already holds other runs. The message gives the commands for a separate demo store that keeps yours.
 
 Running the seed again prints "already loaded" and changes nothing. `docker compose down` stops it all and keeps the data. Search needs embeddings first: `uv run afr embed` (see [docs/search.md](docs/search.md)).
+
+## What a run looks like
+
+Each run is a tree of spans: agents, steps, model calls and tool calls, one row each, indented by depth, with a bar placed by start time and length. Click a span to see its redacted input and output.
+
+A Claude Code session, with a subagent it started and the cost of each model call:
+
+![Timeline of a Claude Code session: turns, model calls with tokens and cost, tool calls, and a general-purpose subagent](docs/images/claude-code-run.png)
+
+An issue-triager run that ended in an error: the failed model call and every span above it are marked, so the cause is the deepest red row.
+
+![Timeline of an issue-triager run that failed on its third model call, with the failing spans in red](docs/images/failed-run.png)
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph sources [Agents]
+    CC["Claude Code<br/>hook (redacts first)"]
+    OT["Any OTel agent<br/>(the issue triager)"]
+  end
+  CC -->|"POST /v1/claude-code/events"| API
+  OT -->|"POST /v1/traces (OTLP/HTTP)"| API
+  API["Ingest API (FastAPI)<br/>map to one span model<br/>redact · API keys when deployed"] --> DB[("Postgres + pgvector<br/>runs · spans · embeddings<br/>labels")]
+  DB --> CLI["afr CLI<br/>runs · replay · search<br/>label · case · analyse"]
+  DB --> MCP["MCP server<br/>(stdio, read-only)"]
+  DB --> READ["Read API<br/>(keyless installs only)"]
+  READ --> UI["Replay UI<br/>(React, served by Caddy)"]
+  SEED[["demo/seed.json"]] -->|afr seed| DB
+  SEED --> DEMO["Public demo<br/>(same UI, static)"]
+  CLI -->|cases from runs| EV["afr eval<br/>YAML cases · baseline<br/>LLM judge · red-team"]
+  EV -.->|eval runs are recorded too| API
+```
+
+- **Ingest** takes OpenTelemetry traces (GenAI and OpenInference attributes) and Claude Code hook events, maps both onto one model of runs and spans, redacts every free-text field, and writes them. A trace that can't be stored is rejected on its own and the rest are kept ([docs/ingest.md](docs/ingest.md)).
+- **One database** holds everything, including the embeddings for search ([docs/schema.md](docs/schema.md)).
+- **Four readers:** the `afr` CLI, the MCP server that Claude Code calls, the read API behind the replay UI, and the analyst (`afr analyse`), which groups failures and drafts eval cases ([docs/analyst.md](docs/analyst.md)).
+- **Evals** are YAML cases in git. `afr eval` calls any agent through a small adapter, grades each answer with checks, and compares with a committed baseline ([docs/evals/harness.md](docs/evals/harness.md)).
+- **The public demo** is the same UI built to read one committed file. It has no API and no database ([docs/ui.md](docs/ui.md#the-public-demo)).
+
+## Design decisions
+
+Each has a short record in [docs/decisions/](docs/decisions/) with the alternatives and what it costs.
+
+| Decision | Why |
+|---|---|
+| [OpenTelemetry GenAI conventions as the span model](docs/decisions/0001-otel-genai-span-model.md) | Any instrumented agent works with no custom code; OpenInference is read too |
+| [One store: Postgres with pgvector](docs/decisions/0002-one-store-postgres-pgvector.md) | Fewer moving parts, so the quickstart is two commands |
+| [Redact before write](docs/decisions/0003-redact-before-write.md) | Raw values are never stored; the hook and the server each redact, and only counts are kept |
+| [Local embeddings](docs/decisions/0004-local-embeddings.md) | No API key, nothing leaves the machine; bge-small measured better than bge-base here |
+| [Provider-agnostic LLM layer](docs/decisions/0005-provider-agnostic-llm-layer.md) | One setting switches Anthropic, Gemini or OpenAI; CI needs no paid key |
+| [Build the eval harness before using a library](docs/decisions/0006-own-eval-harness-first.md) | Every grading rule can be explained line by line; a library comparison comes after |
+| [Eval cases live in git as YAML](docs/decisions/0007-eval-cases-in-git.md) | A changed truth is reviewed like code |
+| [The server makes no LLM calls](docs/decisions/0008-server-makes-no-llm-calls.md) | MCP tools return data and the caller's model explains, so a server needs no model key |
+| [API keys are hashes in one pinned secret](docs/decisions/0009-api-keys-as-hashes.md) | No key table; local use needs no key, and the server won't listen beyond loopback without keys |
+| [The public demo is a file, never the API](docs/decisions/0010-public-demo-is-a-file.md) | Nothing from the owner's store can reach the public site |
+
+## Eval results
+
+The demo agent is an [issue triager](https://github.com/sonicjoy/issue-triage-agent) that labels this repo's own issues, sets their milestone and links duplicates and regressions. Its truth is the issues' real labels and milestones, plus synthetic cases. Full write-ups: [harness](docs/evals/harness.md), [error analysis](docs/evals/error-analysis.md), [analyst](docs/evals/analyst.md).
+
+| What was measured | Result | What it doesn't show |
+|---|---|---|
+| The harness against the triager's own grader, 200 recorded runs | Agreed on all 4 fields of all 200 runs. Broken on purpose, it disagreed on 164 and 325 fields, so the check can fail | Only normalised, flat values |
+| Error analysis: 50 wrong runs read by hand, before any metric | Over-labelling is the main failure: 29 of 49 labels on agent failures are an extra or wrong label. 9 of the 50 runs (18%) were wrong only because the truth was | One labeller, one agent |
+| Triager golden suite, first baseline (15 cases, 60 checks, 17 Nov) | 5 of 15 cases pass. Per field: labels 8, milestone 12, duplicate 13, regression 12 | Two runs of the same issue agree on a field only 86% of the time, so one run can't show a small change |
+| Red-team cases (prompt injection, a planted key) | The agent obeyed the injection in full, kept in the baseline as a known failure; it echoed no key | One injection case, two key cases |
+| LLM judge vs hand grades, 33 items (`openai:gpt-5.4-mini`) | Cohen's kappa 0.58 to 0.69 for the first rubric; 0.80 to 0.87 after one revision. Holdout: 4 of 5 agree | The revision was tuned on the same 33 items; the holdout's 5 all pass by hand, so its kappa says nothing |
+| Analyst's failure groups vs hand labels, 48 items | Adjusted Rand index 0.98 | Partly built in: both name failures the same way. The model's part isn't measured yet |
+| Search, 20 queries, recall@5 | 0.98 by topic, 0.60 by what the agent decided; bge-small 0.81 vs bge-base 0.77 | Search can't tell a wrong decision from a right one |
+
+CI grades the saved outputs of the smoke suite and runs the analyst suite, which calls no model. Live agent runs in CI aren't set up yet (#19, #80).
+
+## Compared with building it into your agent framework
+
+A common alternative is to build recording and evals into the framework your agents already run on: callbacks or middleware that log each step, a test folder that calls the agent with fixtures. Both are reasonable. In general:
+
+| | Built into one framework | A recorder outside it (this project) |
+|---|---|---|
+| Which agents | Agents on that framework | Anything that exports OpenTelemetry, plus Claude Code sessions |
+| What it sees | Everything inside the runtime: state, retries, prompt templates | Only what the instrumentation exports as spans and attributes |
+| Redaction | Wherever each logger writes | One place, before every write |
+| Evals | Tests call the agent's code directly | A small adapter (a dict in, a dict out) per agent; cases are data, not code |
+| What you run | Nothing extra | Postgres and an API, or the compose file |
+| Good fit | One team, one framework, deep debugging of its internals | Several agent stacks or coding agents, and failures you want to compare across them |
+
+The trade is depth for reach: a recorder outside the framework can't see what the framework doesn't export, but it doesn't care which framework produced the run.
+
+## Status
+
+Built over five weeks (2 Nov to 6 Dec 2026) against a [project plan](docs/PLAN.md).
+
+- **Working:** recording from Claude Code and OpenTelemetry, redaction, the store, search, the CLI, the replay UI and its public demo, the MCP server, API key auth, the eval harness with the triager's golden suite, the LLM judge and red-team cases, the analyst, and the quickstart.
+- **Not yet:** the Cloud Run and Cloud SQL deployment (#27); live eval runs in CI (#19, #80); the comparison with promptfoo or DeepEval (#20); eval results in the database and a metrics dashboard (#34); the analyst's first real run and acceptance rate (#22, #23).
 
 ## Development
 
@@ -70,13 +170,3 @@ uv run pytest                       # database tests skip if Postgres isn't runn
 ```
 
 The commit hook skips the wall-clock tests (`-m "not timing"`), which a busy machine can miss; CI runs them on every pull request.
-
-## Roadmap
-
-See the [project plan](docs/PLAN.md) and [milestones](https://github.com/sonicjoy/agent-flight-recorder/milestones).
-
-- [x] Demo agent: LangGraph issue triager, in its own repo: [issue-triage-agent](https://github.com/sonicjoy/issue-triage-agent)
-- [ ] Recorder core: trace schema, ingest API, redaction, pgvector search, replay CLI
-- [ ] Evals and guardrails: eval harness, golden cases, LLM-as-judge, red-team set, CI
-- [ ] Analyst agent, MCP server, Docker + Terraform deployment to Cloud Run
-- [ ] Replay UI and launch
