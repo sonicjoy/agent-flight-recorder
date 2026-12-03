@@ -51,7 +51,7 @@ It has three parts:
 *   **Filters and paging in #29's first cut.** The API takes `limit` only; filters and cursor paging arrive with the filter UI (step 10), which is the first thing cut if time runs short (owner's decision).
 *   **A component, chart, state, router or virtualised-list library.** The run view's URL is `#/runs/<id>`, handled by one `hashchange` listener.
 *   **The owner's real Claude Code sessions in the seed.**
-*   **`afr seed` and the quickstart timing.** They are #30, which calls this design's loader.
+*   **`afr seed` and the quickstart timing.** They are #30, which calls this design's loader: [quickstart.md](quickstart.md).
 
 ## Critical User Journeys
 

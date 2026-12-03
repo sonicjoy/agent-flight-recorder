@@ -15,6 +15,7 @@ from flight_recorder.cli.label import label, labels_app
 from flight_recorder.cli.pricing import pricing_app
 from flight_recorder.cli.runs import replay, runs_app
 from flight_recorder.cli.search import embed, search, search_check
+from flight_recorder.cli.seed import seed
 
 app = typer.Typer(
     name="afr",
@@ -34,6 +35,7 @@ app.command("analyse")(analyse_command)
 app.command()(embed)
 app.command()(search)
 app.command("search-check")(search_check)
+app.command()(seed)
 
 
 @app.callback()
