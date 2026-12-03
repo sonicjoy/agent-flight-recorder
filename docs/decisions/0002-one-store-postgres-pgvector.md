@@ -18,11 +18,11 @@ Keep everything in one Postgres 16 database with the pgvector extension: relatio
 - **A separate vector database** for embeddings. Another service to run, back up and keep in step with the runs it describes.
 - **A separate graph or analytics database** for span trees and trends. The span tree is a parent id per row, and the trends the plan needs are per-run aggregates.
 
-The plan names the second and gives the reason for both: fewer moving parts, which keeps the five-minute install achievable.
+The plan rules out the second: fewer moving parts keeps the five-minute install achievable.
 
 ## Consequences
 
-- `docker compose up` starts one database next to the API and the UI; CI measures the README's quickstart at about 70 seconds from a clean checkout ([quickstart](../designs/quickstart.md)).
+- `docker compose up` starts one database next to the API and the UI; CI measures the README's quickstart at about 70 seconds from a clean checkout ([README](../../README.md#quickstart)).
 - Search results, labels and runs live in one database, and one `pg_dump` backs up every recorded run. The redaction key is kept outside it on purpose ([redaction.md](../redaction.md)).
 - Schema changes go through Alembic migrations, and CI refuses an edit to a merged migration (`scripts/check_frozen_migrations.sh`).
 - Search quality is limited by what one vector per run can carry (see [ADR 4](0004-local-embeddings.md)), not by the store.

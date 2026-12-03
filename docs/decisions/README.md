@@ -15,4 +15,4 @@ Short records of the choices that shape the project: what was decided, what it w
 | 9 | [API keys are hashes in one pinned secret](0009-api-keys-as-hashes.md) | 18 Nov, API key auth design |
 | 10 | [The public demo is a file, never the API](0010-public-demo-is-a-file.md) | 30 Nov, replay UI design |
 
-Decisions 1 to 7 were made in the plan before any design doc existed; their records were written on 3 December 2026, and say so where the alternatives weren't recorded at the time. Decisions 8 to 10 copy their alternatives from the approved design.
+Decisions 1 to 7 were made in the plan before any design doc existed; their records were written on 3 December 2026, and say so where the alternatives weren't recorded at the time. Decisions 8 to 10 summarise the main alternatives from the approved design; the design lists them all.

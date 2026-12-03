@@ -1,11 +1,11 @@
 # 9. API keys are hashes in one pinned secret
 
-- **Status:** Accepted. The auth is built; the Secret Manager wiring waits for the Cloud Run deploy (#27)
+- **Status:** Accepted. The auth is built; the Secret Manager wiring waits for the Cloud Run deploy ([#27](https://github.com/sonicjoy/agent-flight-recorder/issues/27))
 - **Decided:** 2026-11-18, with the [API key auth design](../designs/api-key-auth.md)
 
 ## Context
 
-Until #25, the API's only protection was listening on loopback and answering 421 to any request not addressed to a loopback host. That can't survive a deployment. The callers of a deployed instance are the owner's own agents: the Claude Code hook, the triager, OTel exporters.
+Until [#25](https://github.com/sonicjoy/agent-flight-recorder/issues/25), the API's only protection was listening on loopback and answering 421 to any request not addressed to a loopback host. That can't survive a deployment. The callers of a deployed instance are the owner's own agents: the Claude Code hook, the triager, OTel exporters.
 
 ## Decision
 

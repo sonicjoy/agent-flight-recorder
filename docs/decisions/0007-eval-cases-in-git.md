@@ -9,7 +9,7 @@ Eval cases and eval results change in different ways. A case is a claim about wh
 
 ## Decision
 
-Cases are YAML files in git, so a new or changed case is reviewed in a pull request like code. Results were meant to go in the database (`eval_results`). Until #34 loads them, each suite's results are a file in git: `outputs.jsonl` holds the last run, `baseline.json` the accepted results. Cases drawn from Claude Code sessions go to the git-ignored `evals/cases/local/`.
+Cases are YAML files in git, so a new or changed case is reviewed in a pull request like code. Results were meant to go in the database (`eval_results`). Until [#34](https://github.com/sonicjoy/agent-flight-recorder/issues/34) loads them, each suite's results are a file in git: `outputs.jsonl` holds the last run, `baseline.json` the accepted results. Cases drawn from Claude Code sessions go to the git-ignored `evals/cases/local/`.
 
 ## Alternatives
 
@@ -21,4 +21,4 @@ Cases are YAML files in git, so a new or changed case is reviewed in a pull requ
 ## Consequences
 
 - Earlier runs are commits: `git log` on an `outputs.jsonl` shows each run, and for the LLM judge those commits are also the evidence that the hand grades came before the judge's ([harness.md](../evals/harness.md#the-llm-judge-and-its-agreement)).
-- There are no pass-rate trends across runs yet, and eval runs aren't linked to the recorded runs they produced (#34).
+- There are no pass-rate trends across runs yet, and eval runs aren't linked to the recorded runs they produced ([#34](https://github.com/sonicjoy/agent-flight-recorder/issues/34)).
