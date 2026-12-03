@@ -40,7 +40,7 @@ def _read(path: Path) -> dict[str, Any]:
         _fail(f"{path} is over {demo.MAX_SEED_BYTES // 1_000_000} MB", 1)
     try:
         seed = json.loads(path.read_bytes().decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         _fail(f"{path} is not a JSON seed file", 1)
     if not isinstance(seed, dict):
         _fail(f"{path} is not a JSON seed file", 1)
@@ -49,12 +49,24 @@ def _read(path: Path) -> dict[str, Any]:
     if version != demo.SEED_VERSION:
         shown = version if isinstance(version, int) else "missing or not a number"
         _fail(f"seed schema_version {shown}, expected {demo.SEED_VERSION}", 1)
+    if not seed.get("runs"):
+        _fail(f"{path} holds no runs", 1)
     return seed
 
 
+def _name(run: dict[str, Any]) -> str:
+    """The run's agent, or its source when it has none (the run list's rule), made safe to print:
+    the file's own text, so an odd agent value can't crash the count or reach the terminal raw."""
+    from flight_recorder.safe_text import clean
+
+    agent = run.get("agent")
+    name = clean(agent if isinstance(agent, str) and agent else run["source"])
+    return name.replace("\n", "\\n").replace("\t", "\\t")  # one line: clean keeps these
+
+
 def _counts(seed: dict[str, Any]) -> str:
-    """Runs by agent, or by source when a run has none (the run list's rule); highest first."""
-    names = Counter(e["run"].get("agent") or e["run"]["source"] for e in seed["runs"])
+    """Runs by agent or source (see `_name`); highest first, then by name."""
+    names = Counter(_name(e["run"]) for e in seed["runs"])
     shown = sorted(names.items(), key=lambda item: (-item[1], item[0]))
     total = sum(names.values())
     return f"{total} runs ({', '.join(f'{count} {name}' for name, count in shown)})"
@@ -65,7 +77,7 @@ def seed(
 ) -> None:
     """Load the demo runs into an empty store; report them if they are already there."""
     from sqlalchemy import func, select
-    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.exc import DBAPIError
 
     from flight_recorder import demo
     from flight_recorder.redact import default_redactor
@@ -79,32 +91,42 @@ def seed(
     try:
         keys = demo.seed_keys(document)
     except demo.SeedError as error:
-        _fail(f"{path} holds no runs" if "no runs" in str(error) else str(error), 1)
+        _fail(str(error), 1)  # its messages name an entry number, never the file's text
 
+    # Errors below never print an exception's own text: a database error quotes the seed's
+    # values as its SQL parameters. Closing the session without a commit leaves none of it.
+    n: int | None = None  # the entry being loaded, for the message
     with open_store(readonly=False) as session:
-        state = demo.seed_state(session, keys)
-        if state == "loaded":
-            typer.echo(f"The seed is already loaded: {_counts(document)}. Open {UI_URL}")
-            return
-        if state == "other":
-            held = session.scalar(select(func.count()).select_from(Run)) or 0
-            typer.echo(REFUSED.format(n=held, s="" if held == 1 else "s"), err=True)
-            raise typer.Exit(code=1)
         try:
-            redactor = default_redactor()
-        except RedactionKeyError as error:
-            _fail(str(error), 2)
-        try:
-            # One entry at a time, so a failure names its entry; one commit at the end, so a
-            # failure anywhere leaves none of the seed (closing the session rolls back).
+            state = demo.seed_state(session, keys)
+            if state == "loaded":
+                typer.echo(f"The seed is already loaded: {_counts(document)}. Open {UI_URL}")
+                return
+            if state == "other":
+                held = session.scalar(select(func.count()).select_from(Run)) or 0
+                typer.echo(REFUSED.format(n=held, s="" if held == 1 else "s"), err=True)
+                raise typer.Exit(code=1)
+            try:
+                redactor = default_redactor()
+            except RedactionKeyError as error:
+                _fail(str(error), 2)
+            except (OSError, UnicodeDecodeError) as error:  # its text can hold the key's bytes
+                _fail(f"can't read or create the redaction key ({type(error).__name__})", 2)
+            # One entry at a time, so a failure names its entry; one commit at the end.
             for n, entry in enumerate(document["runs"], start=1):
                 try:
                     demo.load_seed(session, {**document, "runs": [entry]}, redactor)
-                except (KeyError, TypeError, ValueError, AttributeError) as error:
-                    # the exception's text can quote the seed: name its type only
+                except (KeyError, TypeError, ValueError, AttributeError,
+                        RecursionError) as error:  # fmt: skip
                     _fail(f"seed entry {n} is malformed ({type(error).__name__})", 1)
+            n = None
             session.commit()
-        except OperationalError as error:
-            typer.echo(f"error: {UNREACHABLE}", err=True)
-            raise typer.Exit(code=2) from error
+        except DBAPIError as error:
+            # By cause, wherever it is raised: a dropped connection is the store's (exit 2);
+            # anything else the database refused is the seed's (exit 1).
+            if error.connection_invalidated:
+                typer.echo(f"error: {UNREACHABLE}", err=True)
+                raise typer.Exit(code=2) from error
+            where = "the seed" if n is None else f"seed entry {n}"
+            _fail(f"the store refused {where} ({type(error).__name__})", 1)
     typer.echo(f"Loaded {_counts(document)} from {path}. Open {UI_URL}")

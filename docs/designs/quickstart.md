@@ -144,9 +144,11 @@ A new top-level command, `afr seed PATH`. `PATH` is required, so the command nev
 
         "Already loaded" is checked first. So a store the seed went into stays "already loaded" after the reader records more runs, and the owner's own store, which holds every seed run, is reported as loaded and never written to.
     3.  **Errors during the load** roll the transaction back.
-        *   A malformed entry (`KeyError`, `TypeError`, `ValueError`, or pydantic's `ValidationError` from `load_seed`) prints `error: seed entry <n> is malformed (<exception type>)` and exits 1. The exception's own text can quote the seed, so it is never printed.
-        *   A lost database connection (`OperationalError`) prints the existing "can't reach the store" message and exits 2.
-        *   Other errors propagate.
+        *   A malformed entry (`KeyError`, `TypeError`, `ValueError`, pydantic's `ValidationError`, or a `RecursionError` from a value too deep to redact) prints `error: seed entry <n> is malformed (<exception type>)` and exits 1.
+        *   Any database error after the store is opened, from the state check to the commit, is sorted by cause. A dropped connection (SQLAlchemy marks it `connection_invalidated`) prints the existing "can't reach the store" message and exits 2. Anything else the database refused (a NUL byte, a key too long for its index) prints `error: the store refused seed entry <n> (<exception type>)`, or `the seed` outside an entry, and exits 1.
+        *   A redaction key file that can't be read or created exits 2 with its exception type only.
+        *   No message prints the text of an exception raised by the parser, the database or the key file's decoding: it can quote the seed (a database error lists the row's values) or the key. afr's own messages (`RedactionKeyError`, `SeedError`) name no seed value and are printed.
+        *   Other errors propagate. Known ones, left for a follow-up: a JSON integer over 4,300 digits and a lone-surrogate escape give a traceback with exit 1, quoting no seed value.
 5.  **Print the outcome.** Loaded and already loaded print the same counts:
     *   `Loaded 18 runs (17 issue-triager, 1 claude-code) from /seed/seed.json. Open http://127.0.0.1:8080`
     *   `The seed is already loaded: 18 runs (17 issue-triager, 1 claude-code). Open http://127.0.0.1:8080`

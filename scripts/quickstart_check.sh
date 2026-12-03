@@ -17,13 +17,14 @@ SEED="docker compose run --rm --build seed"
 UI="http://127.0.0.1:8080"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 
-# The README must give exactly the commands this script runs.
-for command in "$UP" "$SEED"; do
-  if ! grep -qxF "$command" README.md; then
-    echo "README.md's Quickstart has no line \`$command\`; keep the two in step" >&2
-    exit 1
-  fi
-done
+# The README's Quickstart must give exactly the commands this script runs.
+quickstart=$(awk '/^## /{inside = ($0 == "## Quickstart")} inside' README.md)
+commands=$(printf '%s\n' "$quickstart" | grep '^docker compose' || true)
+if [ "$commands" != "$(printf '%s\n%s' "$UP" "$SEED")" ]; then
+  printf 'README.md'"'"'s Quickstart must run exactly:\n  %s\n  %s\nIt has:\n%s\n' \
+    "$UP" "$SEED" "$commands" >&2
+  exit 1
+fi
 
 failed() {
   echo "::group::docker compose ps"; docker compose ps -a || true; echo "::endgroup::"
@@ -76,3 +77,9 @@ esac
   echo ""
   echo "Runner: $(nproc) cores, $(date -u +%Y-%m-%d)."
 } >>"$SUMMARY"
+
+# Checked last, so the run that measures the time still writes it to the summary above.
+if grep -q 'TIME_LINE' README.md; then
+  echo "README.md still holds the TIME_LINE placeholder: put the measured time there" >&2
+  exit 1
+fi

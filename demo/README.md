@@ -10,7 +10,7 @@ docker compose run --rm --build seed
 ```
 
 The compose service mounts this file alone, never the folder, which also holds your
-`.denylist`. It is published, so
+`.denylist`. The seed file is published, so
 it carries only the published fields ([docs/designs/replay-ui.md](../docs/designs/replay-ui.md) §1),
 plus what `record_run` needs to load it.
 

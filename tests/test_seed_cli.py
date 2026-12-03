@@ -10,8 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.orm import Session
 from typer.testing import CliRunner
 
@@ -35,6 +34,21 @@ URL = "http://127.0.0.1:8080"
 def small_seed() -> dict[str, Any]:
     """The claude-code run (the seed's first) and two issue-triager runs."""
     return {**SEED, "runs": copy.deepcopy(SEED["runs"][:3])}
+
+
+def nested(depth: int) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for _ in range(depth - 1):
+        value = {"a": value}
+    return value
+
+
+def noise(length: int) -> str:
+    """Text that doesn't compress, so Postgres can't fit it in an index row."""
+    import random
+    import string
+
+    return "".join(random.Random(30).choices(string.ascii_letters, k=length))
 
 
 def write(tmp_path: Path, seed: Any, name: str = "seed.json") -> Path:
@@ -201,11 +215,13 @@ def planted(seed: dict[str, Any]) -> dict[str, Any]:
         (json.dumps(planted({**small_seed(), "schema_version": 9})).encode(),
          "error: seed schema_version 9, expected 1"),
         (json.dumps({"schema_version": 1, "runs": [], "note": PLANTED}).encode(),
-         "holds no runs"),
+         "seed.json holds no runs"),
         (json.dumps(planted({**small_seed(), "runs": small_seed()["runs"] * 2})).encode(),
          "error: seed entry 4 has a duplicate or missing key"),
+        (b'{"runs": ' + b"[" * 100_000 + PLANTED.encode() + b"]" * 100_000 + b"}",
+         "is not a JSON seed file"),
     ],
-    ids=["missing", "not utf-8", "not json", "schema", "no runs", "duplicate"],
+    ids=["missing", "not utf-8", "not json", "schema", "no runs", "duplicate", "too deep"],
 )  # fmt: skip
 def test_a_bad_seed_file_is_named_without_its_content(
     seed_cli: Callable[..., Any],
@@ -243,8 +259,10 @@ def test_a_seed_over_the_size_cap_is_refused_before_it_is_read(
         (lambda run: run["run"].pop("agent"), "KeyError"),
         (lambda run: run["run"].update(started_at=PLANTED), "ValueError"),
         (lambda run: run["spans"][0].update(kind=PLANTED), "ValidationError"),
+        # parses, but too deep for the redactor's walk
+        (lambda run: run["spans"][0].update(input=nested(990)), "RecursionError"),
     ],
-    ids=["missing field", "bad timestamp", "invalid span"],
+    ids=["missing field", "bad timestamp", "invalid span", "too deep to redact"],
 )
 def test_a_malformed_entry_rolls_the_whole_load_back(
     seed_cli: Callable[..., Any],
@@ -262,25 +280,86 @@ def test_a_malformed_entry_rolls_the_whole_load_back(
     assert snapshot(engine) == ([], [])
 
 
-def test_losing_the_store_during_the_load_rolls_back_and_exits_2(
-    seed_cli: Callable[..., Any], tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
+def cut_off(session: Session, engine: Engine) -> None:
+    """End the session's database connection from the server side, as a restart would."""
+    pid = session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+    with engine.connect() as other:
+        other.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
+
+
+@pytest.mark.parametrize("when", ["checking the store", "loading entry 3"])
+def test_losing_the_store_rolls_back_and_exits_2(
+    seed_cli: Callable[..., Any],
+    tmp_path: Path,
+    engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    when: str,
 ) -> None:
     import flight_recorder.demo as demo
 
-    real = demo.record_run
+    name = "seed_state" if when == "checking the store" else "record_run"
+    real = getattr(demo, name)
     calls: list[int] = []
 
-    def flaky(*args: Any, **kwargs: Any) -> Any:
+    def lost(session: Session, *args: Any, **kwargs: Any) -> Any:
         calls.append(1)
-        if len(calls) == 3:
-            raise OperationalError("INSERT", {}, Exception("server closed the connection"))
-        return real(*args, **kwargs)
+        if len(calls) == (1 if name == "seed_state" else 3):
+            cut_off(session, engine)
+        return real(session, *args, **kwargs)
 
-    monkeypatch.setattr(demo, "record_run", flaky)
+    monkeypatch.setattr(demo, name, lost)
     result = seed_cli(write(tmp_path, small_seed()))
-    assert result.exit_code == 2
+    assert result.exit_code == 2, result.output
     assert "can't reach the run store" in result.stderr
     assert snapshot(engine) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("break_entry", "message"),
+    [
+        (lambda run: run["run"].update(name=PLANTED + "\x00"), "seed entry 3 (DataError)"),
+        (lambda run: run["run"].update(external_id=PLANTED + noise(8000)), "seed entry 3 ("),
+        # read by the store check, before any entry is loaded
+        (lambda run: run["run"].update(external_id=PLANTED + "\x00"), "the seed (DataError)"),
+    ],
+    ids=["NUL in a value", "key past the index's size", "NUL in a key"],
+)
+def test_a_value_the_store_refuses_exits_1_without_quoting_it(
+    seed_cli: Callable[..., Any],
+    tmp_path: Path,
+    engine: Engine,
+    break_entry: Callable[[dict[str, Any]], Any],
+    message: str,
+) -> None:
+    seed = small_seed()
+    break_entry(seed["runs"][2])
+    result = seed_cli(write(tmp_path, seed))
+    assert result.exit_code == 1, result.output
+    assert f"error: the store refused {message}" in result.stderr
+    assert PLANTED not in result.output
+    assert snapshot(engine) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("agent", "shown"),
+    [
+        (5, "1 otel"),  # not a string: counted under its source, as with no agent
+        ("\x1b]52;c;eA==\x07\n::warning::x", r"1 \x1b]52;c;eA==\x07\n::warning::x"),
+    ],
+    ids=["not a string", "control characters"],
+)
+def test_counts_print_the_files_agent_names_safely_on_one_line(
+    seed_cli: Callable[..., Any], tmp_path: Path, engine: Engine, agent: Any, shown: str
+) -> None:
+    seed = {**SEED, "runs": copy.deepcopy(SEED["runs"][1:2])}  # one otel run
+    path = write(tmp_path, seed)
+    assert seed_cli(path).exit_code == 0
+    seed["runs"][0]["run"]["agent"] = agent  # the already-loaded path reads it unchecked
+    result = seed_cli(write(tmp_path, seed))
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == [
+        f"The seed is already loaded: 1 runs ({shown}). Open {URL}"
+    ]
 
 
 # --- where it runs -------------------------------------------------------------------------
@@ -308,11 +387,36 @@ def test_a_store_behind_its_migrations_exits_2(
     assert "afr db upgrade" in result.stderr
 
 
+def test_a_home_folder_it_cannot_use_exits_2(
+    seed_cli: Callable[..., Any], tmp_path: Path, engine: Engine, clean_env: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "not-a-folder"
+    home.write_text("", encoding="utf-8")
+    clean_env.setenv("AFR_HOME", str(home))
+    result = seed_cli(write(tmp_path, small_seed()))
+    assert result.exit_code == 2
+    assert "error: can't read or create the redaction key" in result.stderr
+    assert snapshot(engine) == ([], [])
+
+
 def test_a_redaction_key_it_cannot_use_exits_2(
     seed_cli: Callable[..., Any], tmp_path: Path, engine: Engine, clean_env: pytest.MonkeyPatch
 ) -> None:
     clean_env.setenv("AFR_REDACTION_KEY", "too-short")
     result = seed_cli(write(tmp_path, small_seed()))
     assert result.exit_code == 2
-    assert "error:" in result.stderr
+    assert "error: AFR_REDACTION_KEY must be at least" in result.stderr
+    assert snapshot(engine) == ([], [])
+
+
+def test_a_key_file_that_is_not_text_exits_2_without_showing_it(
+    seed_cli: Callable[..., Any], tmp_path: Path, engine: Engine
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "redaction.key").write_bytes(b"\xff" * 40)
+    result = seed_cli(write(tmp_path, small_seed()))
+    assert result.exit_code == 2
+    assert "error: can't read or create the redaction key (UnicodeDecodeError)" in result.stderr
+    assert "xff" not in result.output
     assert snapshot(engine) == ([], [])
