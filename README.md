@@ -4,7 +4,9 @@ An open-source tool that records every AI agent run, replays it as a timeline, f
 
 **[Live demo](https://replay-ui-production.up.railway.app/)**: the replay UI with recorded runs of an issue-triage agent and one Claude Code session, redacted when recorded. It is a static snapshot, with no API or database behind it.
 
-![The replay UI's run list: issue-triager runs and one Claude Code session, with state, duration, tokens and cost](docs/images/run-list.png)
+![Demo: the issue triager runs and is recorded, the run replays as a timeline, afr analyse groups failed runs and drafts an eval case, and afr eval grade fails on a planted regression](docs/images/demo.gif)
+
+*Real runs and real command output, trimmed. The regression in the last scene was planted for the demo; [how this was made](docs/images/README.md).*
 
 ## The problem
 
@@ -39,6 +41,8 @@ Then open <http://127.0.0.1:8080>: the replay UI lists the demo runs (17 issue-t
 Running the seed again prints "already loaded" and changes nothing. `docker compose down` stops it all and keeps the data. Search needs embeddings first: `uv run afr embed` (see [docs/search.md](docs/search.md)).
 
 ## What a run looks like
+
+![The replay UI's run list: issue-triager runs and one Claude Code session, with state, duration, tokens and cost](docs/images/run-list.png)
 
 Each run is a tree of spans: agents, steps, model calls and tool calls, one row each, indented by depth, with a bar placed by start time and length. Click a span to see its redacted input and output.
 
