@@ -1,6 +1,6 @@
 # An allowlist: the image needs pyproject.toml, uv.lock, README.md, LICENSE (pyproject's
-# license-files) and src/ only, so anything
-# added to the repo later stays out of the build context unless it is named here.
+# license-files) and src/ only, so anything added to the repo later stays out of the build
+# context unless it is named here.
 *
 !pyproject.toml
 !uv.lock

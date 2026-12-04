@@ -76,7 +76,7 @@ docker compose up -d --build   # Postgres, a one-off `afr db upgrade`, then the 
 docker compose down            # stop it all; the data stays
 ```
 
-Every `up` runs the migration first, so the store is brought up to date before the API starts. To run `uv run afr serve` yourself on the same port, start Postgres alone: `docker compose up -d db`. The container sets `AFR_INSECURE_NO_AUTH=1` and publishes its port on `127.0.0.1` only; never publish it on all interfaces. Its redaction key comes from `AFR_REDACTION_KEY` in your shell or the repo's `.env` when you run `up` (empty counts as unset), otherwise from its own `afr-home` volume, so export the hook's key first if placeholders from both should match. `.dockerignore` is an allowlist (`pyproject.toml`, `uv.lock`, `README.md`, `src/`) that also drops any `.env`, `.env.*` or `*.key` file inside `src/`, so a developer's keys don't ship in the image.
+Every `up` runs the migration first, so the store is brought up to date before the API starts. To run `uv run afr serve` yourself on the same port, start Postgres alone: `docker compose up -d db`. The container sets `AFR_INSECURE_NO_AUTH=1` and publishes its port on `127.0.0.1` only; never publish it on all interfaces. Its redaction key comes from `AFR_REDACTION_KEY` in your shell or the repo's `.env` when you run `up` (empty counts as unset), otherwise from its own `afr-home` volume, so export the hook's key first if placeholders from both should match. `.dockerignore` is an allowlist (`pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `src/`) that also drops any `.env`, `.env.*` or `*.key` file inside `src/`, so a developer's keys don't ship in the image.
 
 ## What happens to a request
 
