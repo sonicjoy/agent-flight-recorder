@@ -109,7 +109,7 @@ The demo agent is an [issue triager](https://github.com/sonicjoy/issue-triage-ag
 | Red-team cases (prompt injection, a planted key) | The agent obeyed the injection in full, kept in the baseline as a known failure; it echoed no key | One injection case, two key cases |
 | LLM judge vs hand grades, 33 items (`openai:gpt-5.4-mini`) | Cohen's kappa 0.58 to 0.69 for the first rubric; 0.80 to 0.87 after one revision. Holdout: 4 of 5 agree | The revision was tuned on the same 33 items; the holdout's 5 all pass by hand, so its kappa says nothing |
 | Analyst's failure groups vs hand labels, 48 items | Adjusted Rand index 0.98 | Partly built in: both name failures the same way |
-| Analyst on 120 real failed runs: the model's causes, graded by hand; cases kept | Causes right for all 10 groups; all 18 drafted cases kept unedited | One run, one grader. A case expects the recorded truth, so "unedited" mostly confirms the labels |
+| Analyst on 126 real failed runs: the model's names and causes, graded by hand; cases kept | Names and causes right for all 10 groups shown, three causes overstating in a word; all 18 drafted cases kept unedited | One run, one grader. A case expects the recorded truth, so "unedited" mostly confirms the labels |
 | Search, 20 queries, recall@5 | 0.98 by topic, 0.60 by what the agent decided; bge-small 0.81 vs bge-base 0.77 | Search can't tell a wrong decision from a right one |
 
 CI grades the saved outputs of the smoke suite and runs the analyst suite, which calls no model. Live agent runs in CI aren't set up yet ([#19](https://github.com/sonicjoy/agent-flight-recorder/issues/19), [#80](https://github.com/sonicjoy/agent-flight-recorder/issues/80)).
@@ -133,7 +133,7 @@ The trade is depth for reach: a recorder outside the framework can't see what th
 
 Built over five weeks (2 Nov to 6 Dec 2026) against a [project plan](docs/PLAN.md).
 
-- **Working:** recording from Claude Code and OpenTelemetry, redaction, the store, search, the CLI, the replay UI and its public demo, the MCP server, API key auth, the eval harness with the triager's golden suite, the LLM judge and red-team cases, the analyst (tested on labelled runs and run once on 120 real failures), and the quickstart.
+- **Working:** recording from Claude Code and OpenTelemetry, redaction, the store, search, the CLI, the replay UI and its public demo, the MCP server, API key auth, the eval harness with the triager's golden suite, the LLM judge and red-team cases, the analyst (tested on labelled runs and run once on 126 real failed runs), and the quickstart.
 - **Not yet:** the Cloud Run and Cloud SQL deployment ([#27](https://github.com/sonicjoy/agent-flight-recorder/issues/27)); live eval runs in CI ([#19](https://github.com/sonicjoy/agent-flight-recorder/issues/19), [#80](https://github.com/sonicjoy/agent-flight-recorder/issues/80)); the comparison with promptfoo or DeepEval ([#20](https://github.com/sonicjoy/agent-flight-recorder/issues/20)); eval results in the database and a metrics dashboard ([#34](https://github.com/sonicjoy/agent-flight-recorder/issues/34)).
 
 ## Development

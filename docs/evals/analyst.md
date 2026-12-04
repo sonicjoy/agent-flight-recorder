@@ -4,9 +4,9 @@ The analyst (`afr analyse`, [#22](https://github.com/sonicjoy/agent-flight-recor
 
 **In short:**
 - **The groups match the hand labels almost exactly:** ARI 0.98 over 48 items. The one difference is the one the error analysis predicted: `wrong-duplication` splits into "linked a duplicate where there is none" (9) and "linked the wrong issue" (1).
-- **No signature hides two causes** in this data: every signature's row holds one hand mode.
+- **No signature hides two hand modes** in this data: every signature's row holds one. The real run below found one signature holding two kinds of mistake that the hand labels don't separate.
 - **That agreement is partly built in.** The hand modes and the signatures name failures the same way, by field and direction, so the number mostly confirms that the signature code does what the labeller did by hand.
-- **On the owner's first real run (4 Dec, 120 runs graded wrong), the model's causes were right for all 10 groups,** checked against the runs in each group; two overstate in a word. Its names passed but mostly reword the signature.
+- **On the owner's first real run (4 Dec, 126 failed runs), the model's causes were right for all 10 groups,** checked against the runs in each group; three overstate in a word. Its names passed but mostly reword the signature.
 - **All 18 cases it wrote were kept unedited, and all 10 groups were kept.** Both numbers say less than they seem: the two error groups wrote no cases, and a case's expected answer is the recorded truth, so "unedited" mostly confirms the labels (below).
 - **For a second agent, the harness itself needed no change.**
 
@@ -55,13 +55,13 @@ uv run python scripts/analyst_eval.py accepted
 
 ### The first run: 4 December 2026
 
-One run of the command above on the owner's store (log `20261204T130307Z.json`, git-ignored): 120 triager runs graded wrong, plus the agent's error runs, in 10 groups. Before grading, each cause was checked against the decided and expected values of every run in its group, and each error group's cause against a stored error. The owner graded each name and cause from that evidence.
+One run of the command above on the owner's store (log `20261204T130307Z.json`, git-ignored). It selected 126 failed runs: 117 graded wrong and 9 error runs, with 3 more runs left out for a truth marked bad. One run recorded no difference, and the 169 items fell into 12 groups: the 10 largest were shown and named, and 2 groups of one item each were not shown. These counts were recomputed afterwards with no model, from the same store; the 10 groups match the log's. Before grading, each cause was checked against the decided and expected values of every run in its group, and each error group's cause against a stored error. The owner graded each name and cause from that evidence.
 
-| Group (runs) | Name | Cause | Grade (name / cause) | Evidence |
+| Group (items) | Name | Cause (shortened) | Grade (name / cause) | Evidence |
 |---|---|---|---|---|
 | `labels:extra` (57) | extra-label | Added labels beyond the single expected label, introducing irrelevant categories | pass / pass | True of all 57. "Irrelevant" overstates it: in 17 the extra label is `stretch`, a priority call; the rest add a neighbouring component |
 | `duplicate_of:extra` (35) | spurious-duplicate-links | Marked items as duplicates though none had a valid match | pass / pass | All 35 link a duplicate where none was expected |
-| `labels:wrong` (22) | wrong-label-substitution | Plausible but wrong labels, repeatedly missing the expected `demo-agent` and `stretch` labels | pass / pass | 15 of 22 runs miss `stretch` (10) or `demo-agent` (6); `recorder` and `infra` 3 each. "Unrelated categories" overstates it: the label chosen was usually a neighbouring one |
+| `labels:wrong` (22) | wrong-label-substitution | Plausible but wrong labels, repeatedly missing the expected `demo-agent` and `stretch` labels, "in favor of unrelated categories" | pass / pass | 15 of 22 runs miss `stretch` (10) or `demo-agent` (6), one of them both; `recorder` and `infra` 3 each. "Unrelated categories" overstates it: the label chosen was usually a neighbouring one |
 | `milestone:wrong` (19) | milestone-misclassification | The wrong roadmap stage, usually a later milestone than expected | pass / pass | Later in 14 of 19 |
 | `labels:missed` (17) | missed-secondary-label | Gave the primary label but missed the additional one | pass / pass | All 17 give one label and miss a second; "primary" is a guess |
 | Google API error (5) | provider-unavailable | A transient 503 during high demand | pass / pass | The stored error is a 503, "high demand" |
@@ -70,11 +70,11 @@ One run of the command above on the owner's store (log `20261204T130307Z.json`, 
 | `regression_of:missed` (3) | missed-regression-detection | No regression link where one was expected | pass / pass | All 3 |
 | `milestone:extra` (2) | extra-milestones | A milestone where none was expected | pass / pass | Both |
 
-**Names 10 of 10, causes 10 of 10.** The `labels:wrong` cause was first graded fail on a count taken from only the commonest value pairs; the full count above supports it, and the owner regraded it pass. The owner kept all 10 groups. The run wrote 18 cases to `evals/cases/drafts/`, and all 18 were still unedited when `accepted` ran after the owner's review: unedited share 100%, with 0 edited and 0 deleted.
+**Names 10 of 10, causes 10 of 10.** The `labels:wrong` cause was first graded fail on a count taken from only the commonest value pairs; the full count above supports it, and the owner regraded it pass. The owner kept all 10 groups shown. The run wrote 18 cases to `evals/cases/drafts/`, and all 18 were still unedited when `accepted` ran after the owner's review: unedited share 100%, with 0 edited and 0 deleted.
 
 What these numbers do and don't show:
 
-- **The names add little.** Each one rewords its signature (`labels:extra` becomes `extra-label`). The model's value is in the causes, and the useful ones claim a pattern the signature doesn't: a later milestone in 14 of 19, `stretch` or `demo-agent` missed in 15 of 22. Those are also the claims that need checking against the runs, and two of ten overstate (`irrelevant`, `unrelated`).
+- **The names add little.** Each one rewords its signature (`labels:extra` becomes `extra-label`). The model's value is in the causes, and the useful ones claim a pattern the signature doesn't: a later milestone in 14 of 19, `stretch` or `demo-agent` missed in 15 of 22. Those are also the claims that need checking against the runs, and three of ten overstate in a word (`irrelevant`, `unrelated`, `primary`).
 - **Ten kept groups wrote cases for eight.** The six representatives of the two error groups were all skipped as having "nothing to check": a provider outage or an empty credit balance isn't a decision a case can expect. Keeping those groups only records that the owner saw them.
 - **"Unedited" is a weak signal for this agent.** A drafted case expects the run's recorded truth, so leaving it unedited mostly confirms that the labels were right. It doesn't show that each case is worth keeping. In `labels:extra`, the 17 runs that added `stretch` test a priority call, not a mistake about what the issue covers.
 - **`labels:extra` holds two kinds of mistake that the hand labels don't separate.** Adding `stretch` and adding a neighbouring component are both `extra-label` by hand, so the agreement table above can't see the split. Grouping by meaning within a signature stays out of scope; this is the first evidence for it.
