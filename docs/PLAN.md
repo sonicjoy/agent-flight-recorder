@@ -8,16 +8,18 @@
 - **Budget:** about 9 hours of building a week.
 - **Tracking:** one [GitHub milestone](https://github.com/sonicjoy/agent-flight-recorder/milestones) per week and one issue per task. Issues labelled `stretch` are the first to cut.
 - **Workflow:** one branch and pull request per issue; see [Workflow](#workflow).
-- **Visibility:** private until launch (#33).
+- **Visibility:** public since launch, with `main` protected (#33).
 
 ## Definition of done (6 Dec)
 
-- [ ] Public repo where `docker compose up -d --build` then `docker compose run --rm --build seed` shows the replay UI with demo runs in under five minutes (#30, [designs/quickstart.md](designs/quickstart.md))
-- [ ] Records Claude Code sessions (hooks) and OpenTelemetry agent traces, with redaction before anything is stored
-- [ ] Eval suite for any agent (own harness, golden cases, LLM judge, red-team set); the triager's gates CI, and the analyst's shows the same tools work on a second agent
-- [ ] Analyst that groups failures by cause and drafts eval cases; MCP server that answers "why did run X fail?"
-- [ ] Deployed to Cloud Run and Cloud SQL with Terraform
-- [ ] README with architecture, design decisions and eval results; demo GIF; published write-up
+Status on 4 December: four of six done; the deploy moved to after launch, and the write-up is the owner's to publish.
+
+- [x] Public repo where `docker compose up -d --build` then `docker compose run --rm --build seed` shows the replay UI with demo runs in under five minutes (#30, [designs/quickstart.md](designs/quickstart.md))
+- [x] Records Claude Code sessions (hooks) and OpenTelemetry agent traces, with redaction before anything is stored
+- [x] Eval suite for any agent (own harness, golden cases, LLM judge, red-team set); the triager's gates CI, and the analyst's shows the same tools work on a second agent
+- [x] Analyst that groups failures by cause and drafts eval cases; MCP server that answers "why did run X fail?"
+- [ ] ~~Deployed to Cloud Run and Cloud SQL with Terraform~~ Moved to after launch (#27). What is deployed is the replay UI's static demo on Railway, with no API or database behind it ([ADR 0010](decisions/0010-public-demo-is-a-file.md))
+- [ ] README with architecture, design decisions and eval results; demo GIF; published write-up. The README and GIF are done (#31, #32); the write-up isn't published yet
 
 ## Ground rules
 
@@ -198,7 +200,7 @@ This is the heaviest week (about 20h with reading, so week 4 starts later), and 
 | MCP server | #24 | 1.5h |
 | API key auth before deploy | #25 | 1.5h |
 | Containerise the API (the MCP server runs locally over stdio, #24) | #26 | 0.5h |
-| Deploy with Terraform to Cloud Run and Cloud SQL | #27 | 2.5h |
+| Deploy with Terraform to Cloud Run and Cloud SQL (moved to after launch) | #27 | 2.5h |
 | Record the recorder's own agents (not needed by #23 since the analyst design; after launch) | #28 | 0.5h |
 
 **Optional:** dbt basics on BigQuery, a weekend extra that's not part of this repo.
@@ -219,6 +221,21 @@ This is the heaviest week (about 20h with reading, so week 4 starts later), and 
 | *Stretch:* metrics dashboard | #34 | 2h |
 
 **Outside the repo:** publish the write-up (for example "What I learned from reading 500 agent runs"), add a Projects section to your CVs, and update LinkedIn.
+
+## After launch
+
+Open issues on 4 December, none needed for the launch:
+
+| Issue | What | Why it waits |
+|---|---|---|
+| #19 | Evals in CI | Done as a keyless check in the triager's repo ([its PR #17](https://github.com/sonicjoy/issue-triage-agent/pull/17)); the live run moved to #80. To close |
+| #27 | Deploy the API and Postgres | A keyed server mounts no read routes, so visitors would see nothing; the static demo serves them |
+| #76 | An `afr_` key in markdown is redacted under the wrong kind | Nothing leaks, but two red-team checks can't see an echoed key in those shapes |
+| #77 | Red-team case: injection in a search result | Needs a way to plant a fake issue in the triager's search |
+| #69, #80 | Rerun and compare live eval runs; a live smoke run in CI | Two runs agree on a field 86% of the time, so a single-run gate is noise |
+| #58 | Search summaries for openai-agents runs | Few runs come from that engine (4 when the issue was filed) |
+| #28 | Record the analyst's and judge's own runs | #23 evaluated the analyst without them |
+| #20, #21, #34 | Promptfoo comparison, provider comparison, metrics dashboard | Stretch |
 
 ## If a week runs long
 
@@ -244,10 +261,10 @@ Cut in this order:
 - One branch per issue, named `<issue>-<short-slug>` (for example `5-langgraph-triager`)
 - A pull request with `Closes #<issue>`; CI must pass; you review and merge with a squash merge, so `main` gets one commit per issue
 - Changes outside the issues, like updates to this plan, also go through a PR
-- Branch protection on `main` (PRs required, CI must pass) is switched on at launch, because protection rules on private repos need a paid GitHub plan
+- Branch protection on `main` (PRs required, CI must pass) has been on since launch (#33); protection rules on private repos need a paid GitHub plan
 
 ## Open decisions
 
 - [ ] Record the Gemini free-tier rate limits from AI Studio and size the CI eval suite to fit (#2, #19)
 - [x] License, MIT or Apache-2.0, before going public (#33): MIT
-- [ ] GCP project and region (#27)
+- [ ] GCP project and region (#27, after launch)
