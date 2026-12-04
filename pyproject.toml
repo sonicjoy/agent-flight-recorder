@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "Record, replay and analyse AI agent runs; turn failures into eval cases"
 readme = "README.md"
 authors = [
-    { name = "Joe Luo", email = "sonicjoy2002@hotmail.com" }
+    { name = "Joe Luo", email = "5244412+sonicjoy@users.noreply.github.com" }
 ]
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",

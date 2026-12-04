@@ -5,7 +5,7 @@
 **It works for any agent.** The recorder, labels and search aren't tied to one agent, and the eval harness is designed the same way (#15). The issue triager is the demo; the analyst, a different kind of agent with no truth dataset, is evaluated with the same tools (#23). See [From runs to an eval suite](#from-runs-to-an-eval-suite).
 
 - **Timeline:** five weeks, Mon 2 Nov to Sun 6 Dec 2026
-- **Budget:** about 9 hours of building a week. Interview prep runs separately.
+- **Budget:** about 9 hours of building a week.
 - **Tracking:** one [GitHub milestone](https://github.com/sonicjoy/agent-flight-recorder/milestones) per week and one issue per task. Issues labelled `stretch` are the first to cut.
 - **Workflow:** one branch and pull request per issue; see [Workflow](#workflow).
 - **Visibility:** private until launch (#33).
@@ -120,7 +120,7 @@ docs/                     plan, schema, evals write-ups, decisions/
 
 ## Key decisions
 
-Write each one up as a short ADR in `docs/decisions/` when you make it. They feed the README and are good interview material.
+Write each one up as a short ADR in `docs/decisions/` when you make it. They feed the README.
 
 1. **OpenTelemetry GenAI conventions as the canonical span model.** Any OTel-instrumented agent works without custom code, and Claude Code hook events are mapped into the same shape. The mapping also accepts OpenInference attributes, since most LangChain instrumentation emits those.
 2. **One store: Postgres with pgvector.** No separate graph or analytics database. Fewer moving parts keeps the five-minute install achievable, and JSONB holds raw attributes.
@@ -135,7 +135,7 @@ Write each one up as a short ADR in `docs/decisions/` when you make it. They fee
 
 ## Weekly plan
 
-Estimates are build hours. The learning items come from the 5-week prep plan and aren't tracked as issues.
+Estimates are build hours. The learning items aren't tracked as issues.
 
 ### Week 1 · 2–8 Nov · Demo agent and foundations
 
@@ -249,5 +249,5 @@ Cut in this order:
 ## Open decisions
 
 - [ ] Record the Gemini free-tier rate limits from AI Studio and size the CI eval suite to fit (#2, #19)
-- [ ] License, MIT or Apache-2.0, before going public (#33)
+- [x] License, MIT or Apache-2.0, before going public (#33): MIT
 - [ ] GCP project and region (#27)

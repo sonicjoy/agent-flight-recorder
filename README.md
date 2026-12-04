@@ -173,3 +173,7 @@ uv run pytest                       # database tests skip if Postgres isn't runn
 ```
 
 The commit hook skips the wall-clock tests (`-m "not timing"`), which a busy machine can miss; CI runs them on every pull request.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
