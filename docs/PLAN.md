@@ -178,7 +178,7 @@ Estimates are build hours. The learning items aren't tracked as issues.
 | `afr case`: turn a recorded run into an eval case | #59 | 2.5h |
 | Triager golden suite from its dataset | #16 | 3.5h |
 | LLM judge as an agent under test, with agreement | #17 | 3.5h |
-| Red-team set: prompt injection and secret leaks (injection in search results: #77) | #18 | 2h |
+| Red-team set: prompt injection and secret leaks (injection in search results: #77, closed as not needed) | #18 | 2h |
 | Evals in CI | #19 | 1h |
 
 The golden suite lives in the triager's repo (`evals/cases/triager/`, run with `afr eval`; see [the harness doc](evals/harness.md#the-first-real-suite)). #18, #19 and #21 build on that suite, so #19's live CI run and its API key belong to the triager's workflow, not this repo's. Their issue texts were updated for the suite on 18 November. Each one says what it needs first: #18 needed the triager adapter to return its comment (`meta.comment`), which it now does, and every case pins one OpenAI model, so #19 needs a Gemini-pinned suite and #21 runs one suite per model.
@@ -216,26 +216,30 @@ This is the heaviest week (about 20h with reading, so week 4 starts later), and 
 | README, architecture diagram and decisions | #31 | 1.5h |
 | Demo GIF or 2-minute video | #32 | 0.5h |
 | Launch checklist and go public | #33 | 0.5h |
-| *Stretch:* provider comparison on the golden set | #21 | 0.5h |
-| *Stretch:* compare the harness with promptfoo or DeepEval | #20 | 0.5h |
-| *Stretch:* metrics dashboard | #34 | 2h |
+| *Stretch:* provider comparison on the golden set (closed as not needed, 5 Dec) | #21 | 0.5h |
+| *Stretch:* compare the harness with promptfoo or DeepEval (after launch) | #20 | 0.5h |
+| *Stretch:* metrics dashboard (after launch) | #34 | 2h |
 
 **Outside the repo:** publish the write-up (for example "What I learned from reading 500 agent runs"), add a Projects section to your CVs, and update LinkedIn.
 
 ## After launch
 
-Open issues on 4 December, none needed for the launch:
+After launch the plan is to use AFR on real agents and improve it from what that shows, not to grow the demo triager. Open issues after the 5 December triage, all in the After launch milestone:
 
-| Issue | What | Why it waits |
+| Issue | What | Why it matters for real agents |
 |---|---|---|
-| #19 | Evals in CI | Done as a keyless check in the triager's repo ([its PR #17](https://github.com/sonicjoy/issue-triage-agent/pull/17)); the live run moved to #80. To close |
-| #27 | Deploy the API and Postgres | A keyed server mounts no read routes, so visitors would see nothing; the static demo serves them |
+| #96 | Eval checks on the path: tool calls, order, steps, cost | A case checks only the final answer today, though every tool call is recorded |
+| #97 | Command agents (JSON on stdin and stdout) | Only an in-process Python `@agent` can be called, so Claude Code sessions can't be replayed |
+| #98 | A suite-level LLM judge for free-text answers | `equals` fails on any rewording; the judge is only measured, never used to grade |
+| #20 | Compare the harness with promptfoo or DeepEval | Do it before designing #96 to #98, in case a library already covers them (ADR 0006) |
+| #69 | Rerun and compare live eval runs | Two runs agree on a field 86% of the time, so a single-run gate is noise |
 | #76 | An `afr_` key in markdown is redacted under the wrong kind | Nothing leaks, but two red-team checks can't see an echoed key in those shapes |
-| #77 | Red-team case: injection in a search result | Needs a way to plant a fake issue in the triager's search |
-| #69, #80 | Rerun and compare live eval runs; a live smoke run in CI | Two runs agree on a field 86% of the time, so a single-run gate is noise |
-| #58 | Search summaries for openai-agents runs | Few runs come from that engine (4 when the issue was filed) |
-| #28 | Record the analyst's and judge's own runs | #23 evaluated the analyst without them |
-| #20, #21, #34 | Promptfoo comparison, provider comparison, metrics dashboard | Stretch |
+| #58 | Search summaries for openai-agents runs | Needed once a real agent uses that SDK |
+| #28 | Record the analyst's and judge's own runs | The analyst is the nearest real agent to try AFR on |
+| #34 | Metrics dashboard | Cost and failures over time; eval history is still files only |
+| #27 | Deploy the API and Postgres | A keyed server mounts no read routes, so visitors would see nothing; the static demo serves them |
+
+Closed in the triage: #19 (done as a keyless check in the triager's repo, [its PR #17](https://github.com/sonicjoy/issue-triage-agent/pull/17)), and as not needed, being triager-only: #80 (a live eval run in the triager's CI), #77 (injection in a search result) and #21 (provider comparison on the triager's suite).
 
 ## If a week runs long
 
