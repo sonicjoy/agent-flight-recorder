@@ -14,6 +14,45 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 
 The issue triager does this with `triager run --record http://127.0.0.1:4318`.
 
+## Recording a Python agent without changing its code
+
+An agent that has no tracing code can still be recorded: OpenTelemetry's `opentelemetry-instrument` launcher starts it with tracing switched on, and environment variables configure the rest. The agent doesn't import anything from the recorder or from OpenTelemetry.
+
+**1. Install three things** in the agent's own environment:
+
+```bash
+pip install opentelemetry-distro opentelemetry-exporter-otlp-proto-http openinference-instrumentation-langchain
+```
+
+- `opentelemetry-distro` provides the launcher's configuration. Without it the launcher still instruments the code, but sends nothing.
+- `opentelemetry-exporter-otlp-proto-http` sends the traces.
+- The instrumentor for the agent's framework produces the spans. Use `openinference-instrumentation-langchain` for LangChain and LangGraph, or another OpenInference or OpenTelemetry GenAI instrumentor. The launcher loads every installed instrumentor that registers itself with it (an `opentelemetry_instrumentor` entry point), as these do.
+
+**2. Set the environment:**
+
+```bash
+export OTEL_SERVICE_NAME=my-agent                        # the run's agent name
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf         # the distro defaults to gRPC, which the recorder doesn't serve
+export OTEL_METRICS_EXPORTER=none                        # the recorder takes traces only
+export OTEL_LOGS_EXPORTER=none
+# For a recorder with API keys (see "API keys" below):
+# export OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<key>
+```
+
+**3. Start the agent through the launcher**, from its own environment:
+
+```bash
+opentelemetry-instrument python my_agent.py
+```
+
+The launcher runs the first `python` on `PATH`, so activate the agent's virtual environment first, or put its `Scripts` (Windows) or `bin` folder first on `PATH`. Don't run it through `uv run --with opentelemetry-distro`: that puts uv's temporary environment first on `PATH`, and when we tried it on Windows the launcher started that environment's interpreter, which doesn't have the agent's packages.
+
+**What it records, and what it doesn't.** Checked on 8 Dec 2026 with one real LangGraph triage on `openai:gpt-6-luna`, in the triager's environment. That environment already had the exporter and the LangChain instrumentor; `opentelemetry-distro` was added to it, so step 1 hasn't been run on a clean environment. Every model call (with its model name and token counts), every tool call and every graph step became a span, and the runs were named by `OTEL_SERVICE_NAME`. The pause for human review split the triage into two runs (first point below). Three things still need code in the agent or a change in the recorder:
+- **A run that pauses and resumes becomes two runs.** LangGraph resumes after an interrupt, such as a human review, with a second call, and each call starts its own trace. The OpenInference instrumentor gives both traces the same `session.id` attribute, but the recorder doesn't join runs on it. The triager avoids the split by opening one root span around the whole triage (`recording.py`).
+- **The run's status is whatever the framework's root span records.** If the agent can fail in a way the framework doesn't see, its own root span has to record it.
+- **Attributes only the agent knows**, such as the triager's decision and expected answer, need a few calls to the OpenTelemetry API. That API is vendor-neutral, so the agent still imports nothing from the recorder.
+
 ## The endpoint
 
 | | |
