@@ -10,7 +10,7 @@ from opentelemetry.proto.common.v1.common_pb2 import AnyValue, ArrayValue, KeyVa
 from opentelemetry.trace import Tracer
 from otlp_payloads import export, record, triage_run, two_services
 
-from flight_recorder.ingest.mapping import any_value, map_trace, traces
+from flight_recorder.ingest.mapping import any_value, attributes, map_trace, traces
 from flight_recorder.store.write import RunIn, SpanIn
 
 
@@ -145,6 +145,27 @@ def test_a_batch_without_the_root_only_fills_gaps() -> None:
     assert (run.agent, run.fills_gaps) == ("tool-server", True)
 
 
+def test_a_batch_without_the_root_merges_its_resources_later_ones_winning() -> None:
+    """With no root to say which service is the run's, every resource counts, and on a
+    clash the resource exported later in the request wins."""
+    triager, server = two_services()
+    request = export(triager + server)
+    root = request.resource_spans[0].scope_spans[0].spans[0]
+    root.parent_span_id = bytes(8 * [1])  # its parent is in another batch: no root here
+    only_first = request.resource_spans[0].resource.attributes
+    only_first.add(key="only.first", value=AnyValue(string_value="x"))
+    [trace] = traces(request)
+    first, second = (attributes(r.resource.attributes) for r in request.resource_spans)
+
+    run, _ = map_trace(trace)
+
+    assert run.fills_gaps
+    assert (first["service.name"], second["service.name"]) == ("issue-triager", "tool-server")
+    assert run.agent == run.attributes["service.name"] == "tool-server"
+    assert first.keys() | second.keys() <= run.attributes.keys()
+    assert run.attributes["only.first"] == "x"  # every resource counts, not only the last
+
+
 def test_unknown_operation_is_other_and_no_attributes_is_step() -> None:
     def build(tracer: Tracer) -> None:
         with (
@@ -202,7 +223,7 @@ def test_without_a_service_name_the_agent_is_the_first_agent_not_the_most_freque
     [trace] = traces(export(record(build, service=None)))
     run, _ = map_trace(trace)
 
-    assert trace.resource["service.name"].startswith("unknown_service")  # :python.exe
+    assert trace.items[0].resource["service.name"].startswith("unknown_service")  # :python.exe
     assert run.agent == "triage_agent"
 
 
