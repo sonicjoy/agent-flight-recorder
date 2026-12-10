@@ -259,8 +259,8 @@ class Trace:
     items: list[ResourceSpan] = field(default_factory=list[ResourceSpan])
 
     @property
-    def spans(self) -> list[OtlpSpan]:
-        return [item.span for item in self.items]
+    def spans(self) -> tuple[OtlpSpan, ...]:  # a tuple: a view, never appended to
+        return tuple(item.span for item in self.items)
 
     def merged_resource(self) -> dict[str, Any]:
         """Every resource's attributes in one dict, later resources winning a clash. Only

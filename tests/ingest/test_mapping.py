@@ -10,7 +10,7 @@ from opentelemetry.proto.common.v1.common_pb2 import AnyValue, ArrayValue, KeyVa
 from opentelemetry.trace import Tracer
 from otlp_payloads import export, record, triage_run, two_services
 
-from flight_recorder.ingest.mapping import any_value, map_trace, traces
+from flight_recorder.ingest.mapping import any_value, attributes, map_trace, traces
 from flight_recorder.store.write import RunIn, SpanIn
 
 
@@ -149,13 +149,18 @@ def test_a_batch_without_the_root_merges_its_resources_later_ones_winning() -> N
     """With no root to say which service is the run's, every resource counts, and on a
     clash the resource exported later in the request wins."""
     triager, server = two_services()
-    [trace] = traces(export(triager + server))
-    first, second = (item.resource for item in trace.items)
+    request = export(triager + server)
+    root = request.resource_spans[0].scope_spans[0].spans[0]
+    root.parent_span_id = bytes(8 * [1])  # its parent is in another batch: no root here
+    [trace] = traces(request)
+    first, second = (attributes(r.resource.attributes) for r in request.resource_spans)
 
-    merged = trace.merged_resource()
+    run, _ = map_trace(trace)
 
-    assert merged == first | second
-    assert merged["service.name"] == second["service.name"] != first["service.name"]
+    assert run.fills_gaps
+    assert (first["service.name"], second["service.name"]) == ("issue-triager", "tool-server")
+    assert run.agent == run.attributes["service.name"] == "tool-server"
+    assert first.keys() | second.keys() <= run.attributes.keys()
 
 
 def test_unknown_operation_is_other_and_no_attributes_is_step() -> None:
