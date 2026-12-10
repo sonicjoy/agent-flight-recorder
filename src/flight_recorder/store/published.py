@@ -85,7 +85,7 @@ def span_rows(roots: Sequence[SpanNode]) -> list[dict[str, Any]]:
             "input_tokens": n.input_tokens,
             "output_tokens": n.output_tokens,
             "cost_usd": money(n.cost_usd),
-            "unpriced": n.unpriced,  # the store's rule: tokens but no price
+            "unpriced": n.unpriced,  # the store's rule: a model call with tokens, no price
         }
         for n in nodes
     ]

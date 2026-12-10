@@ -128,7 +128,7 @@ class RunSummary:
     known_cost: Decimal | None
     """The sum of the priced spans' costs; with `unpriced`, the part of the cost we know."""
     unpriced: bool
-    """Some span has tokens but no price (its model isn't in pricing.yaml)."""
+    """Some model call (llm span) has tokens but no price: its model isn't in pricing.yaml."""
 
 
 def _state_clause(state: RunState, now: datetime) -> ColumnElement[bool]:
