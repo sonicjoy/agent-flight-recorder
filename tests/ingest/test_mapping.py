@@ -152,6 +152,8 @@ def test_a_batch_without_the_root_merges_its_resources_later_ones_winning() -> N
     request = export(triager + server)
     root = request.resource_spans[0].scope_spans[0].spans[0]
     root.parent_span_id = bytes(8 * [1])  # its parent is in another batch: no root here
+    only_first = request.resource_spans[0].resource.attributes
+    only_first.add(key="only.first", value=AnyValue(string_value="x"))
     [trace] = traces(request)
     first, second = (attributes(r.resource.attributes) for r in request.resource_spans)
 
@@ -161,6 +163,7 @@ def test_a_batch_without_the_root_merges_its_resources_later_ones_winning() -> N
     assert (first["service.name"], second["service.name"]) == ("issue-triager", "tool-server")
     assert run.agent == run.attributes["service.name"] == "tool-server"
     assert first.keys() | second.keys() <= run.attributes.keys()
+    assert run.attributes["only.first"] == "x"  # every resource counts, not only the last
 
 
 def test_unknown_operation_is_other_and_no_attributes_is_step() -> None:
