@@ -140,14 +140,21 @@ def _state_clause(state: RunState, now: datetime) -> ColumnElement[bool]:
     return and_(Run.ended_at.is_not(None), Run.status == state)
 
 
-def is_unpriced(cost: Decimal | None, input_tokens: int | None, output_tokens: int | None) -> bool:
-    """A span with tokens but no cost: its model isn't in pricing.yaml (`_unpriced` in SQL)."""
-    return cost is None and (input_tokens is not None or output_tokens is not None)
+def is_unpriced(
+    kind: str, cost: Decimal | None, input_tokens: int | None, output_tokens: int | None
+) -> bool:
+    """A model call (llm span) with tokens but no cost: its model isn't in pricing.yaml.
+    Other spans may carry tokens (an invoke_agent span has its model calls' total) but are
+    never priced, so they can't make a cost incomplete. `unpriced_span` is the same in SQL."""
+    return (
+        kind == "llm" and cost is None and (input_tokens is not None or output_tokens is not None)
+    )
 
 
-def _unpriced() -> ColumnElement[bool]:
-    """A span with tokens but no cost: its model isn't in pricing.yaml."""
+def unpriced_span() -> ColumnElement[bool]:
+    """`is_unpriced` in SQL, for queries over spans."""
     return and_(
+        Span.kind == "llm",
         Span.cost_usd.is_(None),
         or_(Span.input_tokens.is_not(None), Span.output_tokens.is_not(None)),
     )
@@ -201,7 +208,7 @@ def find_runs(
             select(
                 Span.run_id,
                 func.sum(Span.cost_usd).label("known_cost"),
-                func.bool_or(_unpriced()).label("unpriced"),
+                func.bool_or(unpriced_span()).label("unpriced"),
             )
             .where(Span.run_id.in_([r.id for r in runs]))
             .group_by(Span.run_id)
@@ -296,7 +303,7 @@ class SpanNode:
 
     @property
     def unpriced(self) -> bool:
-        return is_unpriced(self.cost_usd, self.input_tokens, self.output_tokens)
+        return is_unpriced(self.kind, self.cost_usd, self.input_tokens, self.output_tokens)
 
     def path(self) -> list[SpanNode]:
         """This span and its ancestors, root first."""
