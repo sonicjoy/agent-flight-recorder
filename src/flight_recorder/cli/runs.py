@@ -28,7 +28,6 @@ if TYPE_CHECKING:
 
 runs_app = typer.Typer(help="Recorded runs: list them and show one.", no_args_is_help=True)
 
-KINDS = ("agent", "llm", "tool", "step", "other")
 RUN_HELP = "last, a run id prefix, or the session or trace id."
 
 
@@ -189,9 +188,10 @@ def runs_show(
     ] = False,
 ) -> None:
     """A run's span tree, with tokens, cost and time for each span."""
+    from flight_recorder.store.models import SPAN_KINDS
     from flight_recorder.store.read import span_tree
 
-    kind = _choice(kind, KINDS, "--kind")
+    kind = _choice(kind, SPAN_KINDS, "--kind")
     with open_store() as session:
         summary = resolve_ref(session, run)
         roots = span_tree(session, summary.run.id)
@@ -282,9 +282,10 @@ def replay(
     it prints a line per step; --content adds inputs and outputs. Recorded content is
     untrusted: escape codes are shown, not run, but text can still say anything.
     """
+    from flight_recorder.store.models import SPAN_KINDS
     from flight_recorder.store.read import span_content, span_tree, steps
 
-    kind = _choice(kind, KINDS, "--kind")
+    kind = _choice(kind, SPAN_KINDS, "--kind")
     with open_store() as session:
         summary = resolve_ref(session, run)
         roots = span_tree(session, summary.run.id)

@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from sqlalchemy import ColumnElement, String, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session
@@ -24,7 +24,7 @@ RUNNING_WINDOW = timedelta(minutes=30)
 """A run with no end is "running" if it changed this recently, else "unfinished"."""
 
 RunState = Literal["unset", "ok", "error", "running", "unfinished"]
-RUN_STATES: tuple[RunState, ...] = ("unset", "ok", "error", "running", "unfinished")
+RUN_STATES: tuple[RunState, ...] = get_args(RunState)
 PROBLEMS = ("error", "rejected")
 
 
