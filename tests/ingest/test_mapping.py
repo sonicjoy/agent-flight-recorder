@@ -145,6 +145,19 @@ def test_a_batch_without_the_root_only_fills_gaps() -> None:
     assert (run.agent, run.fills_gaps) == ("tool-server", True)
 
 
+def test_a_batch_without_the_root_merges_its_resources_later_ones_winning() -> None:
+    """With no root to say which service is the run's, every resource counts, and on a
+    clash the resource exported later in the request wins."""
+    triager, server = two_services()
+    [trace] = traces(export(triager + server))
+    first, second = (item.resource for item in trace.items)
+
+    merged = trace.merged_resource()
+
+    assert merged == first | second
+    assert merged["service.name"] == second["service.name"] != first["service.name"]
+
+
 def test_unknown_operation_is_other_and_no_attributes_is_step() -> None:
     def build(tracer: Tracer) -> None:
         with (
@@ -202,7 +215,7 @@ def test_without_a_service_name_the_agent_is_the_first_agent_not_the_most_freque
     [trace] = traces(export(record(build, service=None)))
     run, _ = map_trace(trace)
 
-    assert trace.resource["service.name"].startswith("unknown_service")  # :python.exe
+    assert trace.items[0].resource["service.name"].startswith("unknown_service")  # :python.exe
     assert run.agent == "triage_agent"
 
 

@@ -13,7 +13,7 @@ import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.proto.common.v1.common_pb2 import AnyValue, KeyValue
@@ -240,18 +240,35 @@ def map_span(span: OtlpSpan) -> SpanIn:
     )  # fmt: skip
 
 
+class ResourceSpan(NamedTuple):
+    """A span with the attributes of the resource (service) that exported it."""
+
+    span: OtlpSpan
+    resource: dict[str, Any]
+
+
 @dataclass
 class Trace:
-    """One trace's spans from one export request, with its resources' attributes.
+    """One trace's spans from one export request.
 
     A trace can cross services, each exporting its spans under its own resource, so each
-    span's resource is kept too: the root's names the run.
+    span keeps its own: the root's names the run.
     """
 
     trace_id: str
-    resource: dict[str, Any] = field(default_factory=dict[str, Any])  # all, merged
-    spans: list[OtlpSpan] = field(default_factory=list[OtlpSpan])
-    resources: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])  # per span
+    items: list[ResourceSpan] = field(default_factory=list[ResourceSpan])
+
+    @property
+    def spans(self) -> list[OtlpSpan]:
+        return [item.span for item in self.items]
+
+    def merged_resource(self) -> dict[str, Any]:
+        """Every resource's attributes in one dict, later resources winning a clash. Only
+        for a batch without the root, where no one resource names the run."""
+        merged: dict[str, Any] = {}
+        for item in self.items:
+            merged |= item.resource
+        return merged
 
 
 def traces(request: ExportTraceServiceRequest) -> list[Trace]:
@@ -261,10 +278,9 @@ def traces(request: ExportTraceServiceRequest) -> list[Trace]:
         for scope_spans in resource_spans.scope_spans:
             for span in scope_spans.spans:
                 trace_id = span.trace_id.hex()
-                trace = by_id.setdefault(trace_id, Trace(trace_id))
-                trace.resource |= resource
-                trace.spans.append(span)
-                trace.resources.append(resource)
+                by_id.setdefault(trace_id, Trace(trace_id)).items.append(
+                    ResourceSpan(span, resource)
+                )
     return list(by_id.values())
 
 
@@ -320,16 +336,17 @@ def map_trace(trace: Trace) -> tuple[RunIn, list[SpanIn]]:
     """The run as far as this batch knows it; record_run merges batches of the same trace."""
     if not trace.trace_id:
         raise MappingError("span has no trace id")
-    spans = [map_span(s) for s in trace.spans]
+    spans = [map_span(item.span) for item in trace.items]
     at = next((i for i, s in enumerate(spans) if s.parent_external_id is None), None)
     root = None if at is None else spans[at]
     if at is None:
         # Maybe from another service the run called: it may only fill what's missing.
-        resource, agent = trace.resource, _application(trace.resource)
+        resource = trace.merged_resource()
+        agent = _application(resource)
     else:
         # The application, not one of its agents (those are spans). Without a service
         # name, the outermost agent, which only the batch with the root can tell.
-        resource = trace.resources[at]
+        resource = trace.items[at].resource
         agent = _application(resource) or _outermost_agent(trace)
     run = RunIn(
         source="otel",
