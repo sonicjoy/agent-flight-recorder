@@ -187,8 +187,12 @@ def tool_calls(output: Any) -> list[Any]:
 def langchain_text(output: Any) -> str | None:
     """What a LangChain model call said, quoted; None if the output isn't LangChain's or
     says nothing (a failed call)."""
-    kwargs = ai(output)
-    return quoted(message_text(kwargs.get("content"))) if kwargs is not None else None
+    return quoted(said(output))
+
+
+def said(output: Any) -> str:
+    """What a LangChain model call said, in full; empty if the output isn't LangChain's."""
+    return message_text((ai(output) or {}).get("content"))
 
 
 def quoted(text: str) -> str | None:

@@ -17,14 +17,13 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from flight_recorder.payloads import (
-    ai,
     as_dict,
     call_line,
     flat,
     flat_text,
     human,
-    message_text,
     quoted,
+    said,
     tool_calls,
 )
 from flight_recorder.store.models import Run
@@ -122,8 +121,9 @@ def pick_answer(outputs: Iterable[Any], tools: Collection[str]) -> Answer | None
     newest first; `tools`: its tool spans' names). The newest structured output wins, even
     over later speech (a triager decides, then drafts a comment); else what the newest call
     that only spoke said. A tool request is a step, not an answer, and so is text beside
-    one; a call that said nothing, or isn't LangChain's, answered nothing."""
-    said: str | None = None
+    one; a call that said nothing, or isn't LangChain's, answered nothing. Callers take
+    `final_answer`, which orders the calls and leaves out failed ones."""
+    spoken: str | None = None
     for output in outputs:
         calls = tool_calls(output)
         for call in reversed(calls):
@@ -135,10 +135,10 @@ def pick_answer(outputs: Iterable[Any], tools: Collection[str]) -> Answer | None
             # looking a list or an object up in the set would raise.
             if not (isinstance(name, str) and name in tools):
                 return Answer(call=found, text=None)
-        if not calls and said is None:
-            text = message_text((ai(output) or {}).get("content"))
-            said = text if flat(text) else None
-    return Answer(call=None, text=said) if said is not None else None
+        if not calls and spoken is None:
+            text = said(output)
+            spoken = text if flat(text) else None
+    return Answer(call=None, text=spoken) if spoken is not None else None
 
 
 def final_answer(session: Session, roots: list[SpanNode]) -> Answer | None:

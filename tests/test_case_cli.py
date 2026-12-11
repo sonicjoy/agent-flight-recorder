@@ -685,9 +685,10 @@ def test_the_unreviewed_answer_is_the_newest_model_calls_by_time(db: Session) ->
     spans = [
         root,
         branch,
-        # in tree order the branch's call comes last, but it's the oldest
-        llm("late", 5, "root-t", message(content="It is sunny in Paris.")),
-        llm("early", 1, "branch", message(content="Let me think about Paris.")),
+        # A tree is walked depth first, so the branch's call comes before the root's own,
+        # though it's the newest
+        llm("root-call", 5, "root-t", message(content="Let me think about Paris.")),
+        llm("branch-call", 6, "branch", message(content="It is sunny in Paris.")),
     ]  # fmt: skip
     recorded = RunIn(source="otel", external_id="trace-time", agent="lc", started_at=T0)
     run = record_run(db, recorded, spans, redactor=REDACTOR)
