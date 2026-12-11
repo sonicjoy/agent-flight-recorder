@@ -9,6 +9,7 @@ first. Each part is cut on its own; the final cap is only a backstop.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
@@ -18,9 +19,11 @@ from sqlalchemy.orm import Session
 from flight_recorder.payloads import (
     as_dict,
     call_line,
+    flat,
     flat_text,
     human,
-    langchain_text,
+    quoted,
+    said,
     tool_calls,
 )
 from flight_recorder.store.models import Run
@@ -105,22 +108,23 @@ def conversation(session: Session, run: Run, roots: list[SpanNode]) -> tuple[Any
     return asked, answered
 
 
-def _from_model_calls(session: Session, roots: list[SpanNode]) -> tuple[Any, Any]:
-    """What a LangChain run was asked and answered, from its model calls, for when its entry
-    span recorded neither (a LangGraph root records nothing): the first call's human message,
-    and its structured output (a tool call no tool span ran, like a ToolStrategy decision),
-    else what the last call that only spoke said. A tool request is a step, not an answer."""
-    nodes = _all(roots)
-    models = [n for n in nodes if n.kind == "llm"]
-    if not models:
-        return None, None
-    tools = {n.name for n in nodes if n.kind == "tool"}
-    asked = human(span_content(session, models[0].id).input)
-    answered: str | None = None
-    for node in reversed(models):  # newest first: stop at the structured output
-        if node.status == "error":  # a failed call answered nothing
-            continue
-        output = span_content(session, node.id).output
+@dataclass(frozen=True)
+class Answer:
+    """What a LangChain run answered: its structured output, else what it said."""
+
+    call: dict[str, Any] | None  # a tool call no tool span ran, like a ToolStrategy decision
+    text: str | None  # what a call that only spoke said, in full
+
+
+def pick_answer(outputs: Iterable[Any], tools: Collection[str]) -> Answer | None:
+    """The answer among a run's model-call outputs (`outputs`: the calls that didn't fail,
+    newest first; `tools`: its tool spans' names). The newest structured output wins, even
+    over later speech (a triager decides, then drafts a comment); else what the newest call
+    that only spoke said. A tool request is a step, not an answer, and so is text beside
+    one; a call that said nothing, or isn't LangChain's, answered nothing. Callers take
+    `final_answer`, which orders the calls and leaves out failed ones."""
+    spoken: str | None = None
+    for output in outputs:
         calls = tool_calls(output)
         for call in reversed(calls):
             found = as_dict(call)
@@ -130,10 +134,36 @@ def _from_model_calls(session: Session, roots: list[SpanNode]) -> tuple[Any, Any
             # A recorded name is any JSON value. Only a string can be a tool span's name, and
             # looking a list or an object up in the set would raise.
             if not (isinstance(name, str) and name in tools):
-                return asked, call_line(found)
-        if not calls:
-            answered = answered or langchain_text(output)
-    return asked, answered
+                return Answer(call=found, text=None)
+        if not calls and spoken is None:
+            text = said(output)
+            spoken = text if flat(text) else None
+    return Answer(call=None, text=spoken) if spoken is not None else None
+
+
+def final_answer(session: Session, roots: list[SpanNode]) -> Answer | None:
+    """`pick_answer` over the run's model calls, newest first by time; a failed call
+    answered nothing. `afr search` and `afr case` both take a LangChain run's answer here."""
+    nodes = _all(roots)
+    tools = {n.name for n in nodes if n.kind == "tool"}
+    newest_first = (n for n in reversed(nodes) if n.kind == "llm" and n.status != "error")
+    return pick_answer((span_content(session, n.id).output for n in newest_first), tools)
+
+
+def _from_model_calls(session: Session, roots: list[SpanNode]) -> tuple[Any, Any]:
+    """What a LangChain run was asked and answered, from its model calls, for when its entry
+    span recorded neither (a LangGraph root records nothing): the first call's human message,
+    and `final_answer`, as one line or quoted."""
+    models = [n for n in _all(roots) if n.kind == "llm"]
+    if not models:
+        return None, None
+    asked = human(span_content(session, models[0].id).input)
+    found = final_answer(session, roots)
+    if found is None:
+        return asked, None
+    if found.call is not None:
+        return asked, call_line(found.call)
+    return asked, quoted(found.text or "")
 
 
 def failure_line(node: SpanNode) -> str:
