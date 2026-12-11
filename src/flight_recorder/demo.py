@@ -235,7 +235,7 @@ def export_entry(session: Session, run: Run, now: datetime) -> dict[str, Any]:
             row
             | {
                 "cost_usd": money(cost),
-                "unpriced": is_unpriced(cost, node.input_tokens, node.output_tokens),
+                "unpriced": is_unpriced(node.kind, cost, node.input_tokens, node.output_tokens),
                 "external_id": node.external_id,
                 "parent_external_id": parents[node.id],
                 "usage": usage,
