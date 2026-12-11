@@ -260,11 +260,10 @@ def _as_expected(output: Any) -> dict[str, Any]:
 def agent_output(session: Session, run: Run, roots: list[SpanNode]) -> dict[str, Any]:
     """What the agent answered, as recorded, not as a summary shows it: the entry span's
     output; for a Claude Code session, its last reply; for a LangChain run whose entry span
-    recorded none, the newest model call (by time) that answered: its structured output (a
-    tool call no tool span ran) as its arguments, else what it said, in full. A call whose
-    tool calls all ran is a step, not an answer."""
-    from flight_recorder.payloads import ai, as_dict, message_text, tool_calls
-    from flight_recorder.search.summary import conversation
+    recorded none, `final_answer` (the rule `afr search` uses): its structured output's
+    arguments, else what it said, in full."""
+    from flight_recorder.payloads import as_dict
+    from flight_recorder.search.summary import conversation, final_answer
     from flight_recorder.store.read import span_content
 
     if not roots:
@@ -274,27 +273,12 @@ def agent_output(session: Session, run: Run, roots: list[SpanNode]) -> dict[str,
     output = span_content(session, roots[0].id).output
     if output is not None and output != "":
         return _as_expected(output)
-    nodes = sorted(
-        (n for r in roots for n in r.walk()), key=lambda n: (n.started_at, n.external_id)
-    )
-    tools = {n.name for n in nodes if n.kind == "tool"}
-    for node in reversed([n for n in nodes if n.kind == "llm"]):  # newest first
-        if node.status == "error":  # a failed call answered nothing
-            continue
-        result = span_content(session, node.id).output
-        calls = tool_calls(result)
-        for call in reversed(calls):
-            found = as_dict(call)
-            if found is None:
-                continue
-            name = found.get("name")
-            # A recorded name is any JSON value. Only a string can be a tool span's name, and
-            # looking a list or an object up in the set would raise.
-            if not (isinstance(name, str) and name in tools):
-                return as_dict(found.get("args")) or {}
-        if not calls:
-            return _as_expected(message_text((ai(result) or {}).get("content")) or None)
-    return {}
+    found = final_answer(session, roots)
+    if found is None:
+        return {}
+    if found.call is not None:
+        return as_dict(found.call.get("args")) or {}
+    return _as_expected(found.text)
 
 
 def accepted_value(truth: Any, entry: Any, decided: Any = None) -> Any:

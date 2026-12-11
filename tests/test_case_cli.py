@@ -687,8 +687,7 @@ def test_the_unreviewed_answer_is_the_newest_model_calls_by_time(db: Session) ->
         branch,
         # in tree order the branch's call comes last, but it's the oldest
         llm("late", 5, "root-t", message(content="It is sunny in Paris.")),
-        llm("early", 1, "branch", message(content="", tool_calls=[
-            {"name": "lookup", "args": {"city": "Paris"}}])),
+        llm("early", 1, "branch", message(content="Let me think about Paris.")),
     ]  # fmt: skip
     recorded = RunIn(source="otel", external_id="trace-time", agent="lc", started_at=T0)
     run = record_run(db, recorded, spans, redactor=REDACTOR)
@@ -697,6 +696,72 @@ def test_the_unreviewed_answer_is_the_newest_model_calls_by_time(db: Session) ->
     case = draft_case(db, run, suite="smoke", redactor=REDACTOR).case
 
     assert case["expected"] == {"answer": "It is sunny in Paris."}
+
+
+# --- one rule for the final answer, shared with afr search (docs/cli.md, docs/search.md) --
+
+
+def _model_run(db: Session, external_id: str, calls: list[tuple[str, Any]]) -> uuid.UUID:
+    """A LangGraph run whose root records no output: one model call per second, oldest
+    first, each (status, output); a tool span `ran_tool` ran after the first call."""
+    root = SpanIn(external_id="root", kind="agent", name="graph", started_at=T0, ended_at=T0,
+                  status="ok", input="triage this")  # fmt: skip
+    ran = T0 + timedelta(seconds=1, milliseconds=500)
+    spans = [root, SpanIn(external_id="tool", parent_external_id="root", kind="tool",
+                          name="ran_tool", started_at=ran, ended_at=ran, status="ok")]  # fmt: skip
+    for n, (status, output) in enumerate(calls, start=1):
+        start = T0 + timedelta(seconds=n)
+        spans.append(SpanIn(external_id=f"llm-{n}", parent_external_id="root", kind="llm",
+                            name="Chat", started_at=start, ended_at=start,
+                            status=status, output=output))  # type: ignore[arg-type]  # fmt: skip
+    recorded = RunIn(source="otel", external_id=external_id, agent="lc", started_at=T0)
+    run = record_run(db, recorded, spans, redactor=REDACTOR)
+    db.commit()
+    return run
+
+
+def _said(content: Any = "", calls: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    return {"generations": [[{"message": {"kwargs": {"content": content,
+                                                     "tool_calls": calls or []}}}]]}  # fmt: skip
+
+
+DECIDED = {"name": "Decision", "args": {"label": "infra"}}
+
+
+def _expected(db: Session, run: uuid.UUID) -> Any:
+    from flight_recorder.evals.cases import draft_case
+
+    return draft_case(db, run, suite="smoke", redactor=REDACTOR).case["expected"]
+
+
+def test_a_decision_beats_a_later_comment_in_a_case_as_in_search(db: Session) -> None:
+    """The triager's shape: the decision, then a call that drafts a comment. The decision is
+    the run's answer in `afr case`, as it already was in `afr search`."""
+    from flight_recorder.search.summary import conversation
+    from flight_recorder.store.models import Run
+    from flight_recorder.store.read import span_tree
+
+    run = _model_run(db, "trace-decided", [("ok", _said(calls=[DECIDED])),
+                                           ("ok", _said("Here is a comment"))])  # fmt: skip
+
+    assert _expected(db, run) == {"label": "infra"}
+    found = db.get(Run, run)
+    assert found is not None
+    assert conversation(db, found, span_tree(db, run))[1] == "Decision(label: infra)"
+
+
+@pytest.mark.parametrize(
+    "newest",
+    [("ok", _said("")), ("ok", _said("  \n ")), ("ok", "not a LangChain output"),
+     ("error", _said("half an answer")), ("ok", _said("Checking", [{"name": "ran_tool"}]))],
+    ids=["empty", "blank", "not-langchain", "failed", "a-step"],
+)  # fmt: skip
+def test_a_newest_call_that_answered_nothing_is_passed_over(
+    db: Session, newest: tuple[str, Any]
+) -> None:
+    run = _model_run(db, "trace-nothing", [("ok", _said("It was a typo.")), newest])
+
+    assert _expected(db, run) == {"answer": "It was a typo."}
 
 
 def test_a_cleared_answer_is_sql_null_not_json_null(
